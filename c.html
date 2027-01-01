@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>風港 C 版｜戴著風鈴的人</title><meta name="robots" content="noindex,nofollow"><meta name="description" content="在潮鳴島的風港自由走動，敲響港邊的鐘，近看阿沐的表情。"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;overflow:hidden;background:#193943;color:#fff6dc;height:100%;font-family:"Microsoft JhengHei",sans-serif}
+canvas{width:100%;height:100%;display:block;touch-action:none;outline:none;cursor:crosshair}
+#painted{position:fixed;inset:0;pointer-events:none}
+#painted+#world{position:relative;opacity:0}
+#mode-note{position:fixed;top:max(72px,env(safe-area-inset-top));right:22px;font-size:13px;padding:7px 13px;border-radius:20px;background:#132f43dd;color:#fff3dc;pointer-events:none}
+button{cursor:pointer;border:0;font:inherit;color:inherit}
+#head,#tips,#tools,#act,#msg,#stick{position:fixed;z-index:2}
+#head{left:max(22px,env(safe-area-inset-left));top:max(20px,env(safe-area-inset-top));display:flex;gap:13px;align-items:center;pointer-events:none;text-shadow:0 2px 4px #173549,0 0 14px #142638}
+#head:before{content:"";position:absolute;inset:-45px -95px -48px -48px;z-index:-1;background:radial-gradient(ellipse at 30% 35%,#17364cb5,transparent 71%)}
+#head b{font:700 26px serif;letter-spacing:.21em}#head small{display:block;font:12px serif;letter-spacing:.24em;color:#fff4ce;margin-top:3px}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#tools{right:max(18px,env(safe-area-inset-right));top:max(18px,env(safe-area-inset-top));display:flex;gap:8px}
+#tools button,#act,#tips,#msg{background:linear-gradient(150deg,#18334de0,#172f3bd6);box-shadow:inset 0 0 0 1px #ffe5aa7a,0 3px 10px #2e211325;backdrop-filter:blur(9px)}
+#tools button{border-radius:50%;width:40px;height:40px;display:grid;place-items:center}#tools button:hover,#act:hover{background:#284f5e}
+#act,#tips,#msg{left:50%;transform:translateX(-50%);padding:12px 22px;max-width:95vw;width:max-content;text-align:center;letter-spacing:.05em}
+#tips{font-size:13px;white-space:nowrap;transition:opacity .45s;bottom:max(18px,env(safe-area-inset-bottom));border-radius:26px;pointer-events:none}
+#tips em{font-style:normal;color:#ffda8d;font-weight:bold}
+#act{bottom:12%;border-radius:28px;font-size:15px;color:#fff3d2}
+#msg{bottom:10%;border-radius:12px;width:max-content;max-width:min(92vw,500px);line-height:1.75;font:17px/1.8 serif;pointer-events:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 55% 50%,#285361,#172c42);font:20px/2.2 serif;text-align:center;letter-spacing:.17em;transition:opacity .4s;z-index:4;pointer-events:none;padding:16px}
+#stick{width:86px;height:86px;background:#14334b45;border:1px solid #fff6d699;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none}
+#stick div{position:absolute;width:34px;height:34px;left:25px;top:25px;border-radius:50%;background:#ffedbbbe}
+.hidden #head,.hidden #tools,.hidden #tips,.hidden #act,.hidden #msg,[hidden]{display:none!important}
+@media(max-width:650px),(max-height:480px){#head{top:max(10px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));gap:6px}#head svg{width:30px}#head b{font-size:21px}#head small{font-size:10px}#tips{font-size:11px;padding:9px 12px;max-width:95vw;white-space:normal;bottom:8px}#tools{top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right))}#tools button{width:35px;height:35px}#act{font-size:14px;padding:10px 17px}}
+#tools button[aria-pressed="true"]{color:#ffda87;box-shadow:inset 0 0 0 1px #ffda87}
+.portrait #act,.portrait #msg,.portrait #stick{display:none!important}
+@media(max-width:400px){#tools{gap:5px}}
+#load.failed{pointer-events:auto;letter-spacing:.05em;line-height:1.65}
+#load.failed section{max-width:31rem}
+#load.failed h1{margin:0;color:#ffda8d;font:600 1.65rem/1.5 serif}
+#load.failed p{font-size:1rem;text-align:left;margin:1rem auto 1.35rem}
+#load.failed button{font-size:1rem;border:1px solid #ffe5aa97;border-radius:28px;padding:.55rem 1.15rem;margin:.34rem;background:#14334b}
+#load.failed input{display:block;width:100%;font-size:1rem;color:#fff6dc;background:transparent;border:1px solid #e2c68a80;padding:.5rem;user-select:text;-webkit-user-select:text}
+
+#tools button{background:linear-gradient(#17304ba6,#122637b5);box-shadow:inset 0 0 0 1px #ffe3a066,0 1px 5px #2c112b45}
+#head small{letter-spacing:.19em}
+#tools button[aria-pressed=true]{color:#ffde92;box-shadow:inset 0 0 0 1px #ffd789af}
+#tips{letter-spacing:.03em;font-size:13px;background:#112736aa}
+@media(max-width:440px){#head{gap:4px}#head svg{width:22px}#head b{font-size:18px}#head small{font-size:10px;letter-spacing:.07em}#tools{gap:4px}#tools button{width:33px;height:33px}#tools svg{width:19px}#tips{font-size:12px;line-height:1.65}}
+@media(max-width:320px){#head svg{display:none}#tools button{width:31px;height:31px}}
+</style></head>
+<body><canvas id="world" tabindex="0" aria-label="風港，使用方向鍵或拖曳走動"></canvas>
+<div id="head"><svg width="40" height="44" viewBox="0 0 40 44" style="color:#ffe7ac;filter:drop-shadow(0px 1px 2px #18313c)"><path d="M17 8Q17 1 20 1T23 8M7 27C14 22 7 9 20 8C33 9 26 22 33 27Q20 31 7 27ZM11 22Q20 25 29 22M17 30Q20 37 23 30M1 35Q6 31 12 35T24 35T39 35M6 40Q10 38 15 40T26 40T35 40"/></svg><div><b>風港</b><small>潮鳴島 ・ C</small></div></div>
+<div id="tools">
+<button id="hat" title="摘帽（B）" aria-label="摘帽（B）" aria-pressed="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5.5 15c3-2 3.3-12.8 9-11 2 .5 1.8 3.4 4.7 3.7-1.5.8-3 .1-4.1-.5.7 3.8 1.7 5.2 3.5 7.5M7.4 12q4.8 2 9.1-.1M6.5 14.4C-8 18.4 16 22.8 22 16q-1-1.8-4.5-1.8M5.5 15q6 2.5 13.1-.3"/></svg></button>
+<button id="portrait" title="近看阿沐（V）" aria-label="近看阿沐" aria-pressed="false"><svg width="23" height="23" viewBox="0 0 24 24"><path d="M3 8V4H7M17 4H21V8M3 16V20H7M17 20H21V16"/><circle cx="12" cy="9" r="3.4"/><path d="M6 18C7 12 17 12 18 18"/></svg></button>
+<button id="light" title="晨光／暮色（T）" aria-label="切換晨光與暮色"><svg width="23" height="23" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button>
+<button id="cam" title="恢復視角（C）" aria-label="恢復視角"><svg width="23" height="23" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 16l2-6 6-2-2 6zM10 10l4 4"/></svg></button>
+<button id="info" title="操作方式" aria-label="操作方式"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 1 6 3.5Q12 12.5 12 15M12 19v.2" stroke-width="2.3"/></svg></button>
+</div><div id="tips"></div><button id="act" hidden></button><div id="msg" hidden></div><div id="stick" hidden><div></div></div>
+<div id="load">潮 鳴 島<br>風港的晨霧正在散去…</div>
+<script src="three.min.js"></script>
+<script src="windport-c.js?v=c1"></script>
+</body></html>
