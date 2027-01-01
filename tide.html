@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,height=device-height,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>風港｜回家的暗號</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+:root{--ink:#fff0c9;--deep:#132d36d9;--gold:#ffda94}
+body{margin:0;background:#142930;color:var(--ink);font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;overflow:hidden;touch-action:none;overscroll-behavior:none}
+body.doll{--deep:#39251de0}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer;outline:none}
+[hidden],.clear .hud{display:none!important}
+button{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;display:grid;place-items:center;white-space:nowrap;touch-action:manipulation;min-width:36px;min-height:36px;border-radius:32px}
+button:focus-visible{outline:2px solid #fff}button:hover{background-color:#fdd98626}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;width:22px;height:22px}
+#tools,#styles,#help,#note,#act,#leave{backdrop-filter:blur(14px);background:var(--deep);box-shadow:inset 0 0 0 1px #ffdda467,0 2px 9px #29130738}
+header{display:flex;position:fixed;top:max(env(safe-area-inset-top),18px);left:max(env(safe-area-inset-left),19px);right:max(env(safe-area-inset-right),19px);align-items:center;justify-content:space-between;pointer-events:none}
+header>*{pointer-events:auto}
+nav{display:flex;align-items:center;border-radius:30px;padding:4px;gap:2px}
+#styles button{min-width:39px;font:600 21px Georgia,serif}button[aria-pressed=true]{background:#ffdf9f;color:#342517}
+#styles i{height:15px;border-right:1px solid #ffdda466}
+#tools button{height:36px}
+#center{position:fixed;bottom:max(env(safe-area-inset-bottom),6vh);width:100%;display:flex;flex-flow:column;gap:8px;align-items:center;pointer-events:none}
+#center button{pointer-events:auto;letter-spacing:.08em}
+#act,#leave{padding:.7em 1.35em;font-size:16px}#act kbd{font:600 15px Georgia;color:var(--gold);margin-right:.8em}
+#note{padding:13px 24px;max-width:min(91vw,33em);border-radius:15px;font-size:clamp(15px,1.45vw,19px);letter-spacing:.045em;line-height:1.7;text-align:center;text-wrap:pretty}
+#note strong{color:var(--gold);margin-right:.85em;white-space:nowrap}
+#help{padding:21px 24px;position:fixed;right:20px;top:max(calc(env(safe-area-inset-top) + 54px),72px);max-width:min(90vw,340px);max-height:72vh;overflow:auto;touch-action:pan-y;border-radius:18px;line-height:1.75;letter-spacing:.06em}
+h1{font-size:20px;margin:0;color:var(--gold)}p{font:14px/1.75 system-ui;margin:8px 0 0}
+#pad{position:fixed;width:90px;height:90px;border-radius:100%;border:1px solid #ffefbbbb;transform:translate(-50%,-50%);background:#262c3844;pointer-events:none}
+#pad b{border-radius:50%;display:block;position:absolute;top:25px;left:25px;width:40px;height:40px;background:#fff0c99c}
+#wait{position:fixed;inset:0;background:linear-gradient(150deg,#153041,#254748);display:grid;place-items:center;text-align:center;font-size:24px;letter-spacing:.3em}
+#wait span{font-size:13px;letter-spacing:.19em;display:block;margin-top:14px}
+#wait button{border:1px solid #ffe6ab91;padding:10px;margin:auto}
+#tips{position:fixed;width:100%;text-align:center;bottom:3.1vh;pointer-events:none;transition:opacity .55s;font:500 13px system-ui;letter-spacing:.09em;text-shadow:0 1px 4px #191429,0 2px 7px #1e1414,0 0 12px #190907;white-space:nowrap}
+#restore{position:fixed;right:9px;top:9px;display:none;opacity:.25}.clear #restore{display:block}
+@media(max-width:600px),(max-height:495px){header{top:max(env(safe-area-inset-top),10px);left:max(env(safe-area-inset-left),10px);right:max(env(safe-area-inset-right),10px)}nav{padding:2px;gap:0}#tools button{min-width:34px}#styles button{min-width:35px}svg{width:19px;height:19px}#tips{font-size:12px}#note{padding:9px 15px}}
+</style></head>
+<body>
+<canvas id="harbour" aria-label="風港碼頭。點地面行走，靠近人物或物件可互動。" tabindex="0"></canvas>
+<div id="pad" hidden><b></b></div>
+<header class="hud">
+<nav id="styles" aria-label="切換風港畫風"><button id="A" aria-label="A 手繪風港" title="A　手繪風港">A</button><i></i><button id="C" aria-label="C 微縮風港" title="C　微縮風港">C</button></nav>
+<nav id="tools" aria-label="操作">
+<button id="inspect" title="近看阿沐（V）" aria-label="近看阿沐"><svg viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M7 18q5-7 10 0"/><circle cx="12" cy="9" r="3.4"/></svg></button>
+<button id="home" aria-label="回到原構圖" title="回到原構圖（R）"><svg viewBox="0 0 24 24"><path d="M5 10a8 8 0 1 1 1.3 7M5 4v6h6"/></svg></button>
+<button id="hide" aria-label="隱藏介面" title="隱藏介面（H）"><svg viewBox="0 0 24 24"><path d="M3 4l18 16M9 6q7-2 13 6l-3 3M5 8l-3 4q7 8 14 5M10 10a3 3 0 0 0 4 4"/></svg></button>
+<button id="how" title="操作方式（?）" aria-label="操作方式"><svg viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 1 6 3q-2 1-2 4m0 3.5v.5"/></svg></button>
+</nav></header>
+<section id="help" class="hud" hidden>
+<h1>風港 · 回家的暗號</h1>
+<p>阿澄的船快開了。臨走前，她想再聽一次你們小時候約好的鐘聲。</p>
+<p>點地面或用 WASD 走動。點阿澄、銅鐘或小屋會走近，再點一次或按 E 互動。觸控可滑動行走。</p>
+<p>滾輪或雙指縮放，右鍵拖曳或 Q、F 小幅轉動視角。按 V 近看阿沐，左右拖曳看不同角度。</p>
+<p>A、C 切換畫風，R 回到原構圖。按 H 隱藏介面，再按一次或輕點右上角還原。</p>
+</section>
+<div id="tips" class="hud"></div>
+<div id="center"><div id="note" aria-live="polite" hidden></div><button id="act" hidden></button><button id="leave" hidden>回到碼頭</button></div>
+<button id="restore" aria-label="顯示操作">◇</button>
+<div id="wait"><div>風港<span>正在繫好船繩…</span></div></div>
+<script src="relief.js?v=tide01"></script><script src="soundings.js?v=tide01"></script></body></html>
