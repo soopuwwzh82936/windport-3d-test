@@ -32,7 +32,7 @@ try{
 }catch(e){console.warn('使用相容顯示',e);software()}
 function lens(dt){
  if(!m)return;
- const aspect=innerWidth/innerHeight,k=dt*10,tx=inspect?2.05:aim;
+ const aspect=innerWidth/innerHeight,k=dt*10,tx=inspect?clamp(2.05/Harbor.sOf(p.y),1.68,max(1.68,min(2.72,aspect*3.6))):aim;
  zoom=smooth(zoom,tx,k);
  b.c=cos(yaw);b.s=sin(yaw);b.ct=cos(tilt);b.st=sin(tilt);
  const margin=abs(yaw)*1.87+abs(tilt)*2.75;
@@ -42,6 +42,7 @@ function lens(dt){
  let fx=p.x+shift*(836-m.home[0]),fy=p.y-m.height*z*.5;
  fy+=shift*(470.5-m.home[1]+m.height*.5);
  if(aspect<1.18)fx=p.x+shift*min(97,b.w*.095);
+ if(inspect&&aspect<.95)fx=p.x-38*z*(sin(p.heading)<0?-1:1);
  let q=Harbor.project(fx,fy,Harbor.ground(p.y)+75,b);
  let dw=max(0,(1672-b.w)*.5),dh=max(0,(941-b.h)*.5);
  const left=b.w*.5+min(dw,1200*abs(yaw)),top=b.h*.5+min(dh,1450*abs(tilt));
@@ -65,9 +66,9 @@ async function switchTo(id){
   let url=new URL(location.href);url.searchParams.set('art',id);
   history.replaceState(null,'',url);
   base();
-  if(prev&&locationId>=0)[p.x,p.y]=m.spots[locationId];
+  if(prev&&locationId>=0){[p.x,p.y]=m.spots[locationId];face(locationId)}
   if(show){heading=oldHeading;p.heading=oldHeading;inspect=true;setLook()}
-  resize();ready=true;last=performance.now();tip=prev?0:t+4.8;
+  resize();ready=true;last=performance.now();tip=prev?0:t+3.6;
   $('tips').textContent=touch?'點碼頭走動　滑動移動　雙指縮放':'點地面或用 WASD 走動　 E 互動　 V 近看　 H 隱藏介面';
   $('wait').hidden=true;can.focus({preventScroll:true})
  }catch(e){console.error(e);fail()}
@@ -172,7 +173,7 @@ function move(dt){
  if(inspect){
   p.heading+=dt*(spin+dx)*1.96
  }else{
-  yaw=clamp(yaw+dt*spin*.077,-.048,.048);
+  yaw=clamp(yaw+dt*spin*.077,-.032,.032);
   if(length>.05){trip=[];mission=-1;dx/=max(1,length);dy=.555*dy/max(1,length)}
   else if(trip.length){
    const [x,y]=trip[0];dx=x-p.x;dy=y-p.y;let d=max(.001,hypot(dx,dy/.555));
@@ -270,7 +271,7 @@ addEventListener('pointermove',e=>{
  }
  if(a.multi||!a.moved)return;
  if(inspect){p.heading+=dx*.016;return}
- if(a.turn){yaw=clamp(yaw+dx*.000225,-.048,.048);tilt=clamp(tilt+dy*.00018,-.025,.025);return}
+ if(a.turn){yaw=clamp(yaw+dx*.000225,-.032,.032);tilt=clamp(tilt+dy*.00018,-.019,.019);return}
  let k=max(35,hypot(u,v));pad=[u/k,v/k];const d=$('pad');d.hidden=false;d.style.left=a.x0+'px';d.style.top=a.y0+'px';d.firstElementChild.style.transform='translate('+pad[0]*33+'px,'+pad[1]*33+'px)'
 });
 addEventListener('pointerup',e=>{

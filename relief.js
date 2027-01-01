@@ -105,6 +105,35 @@ function landscape(t,m,fast){
   a[k]=a[k+3]=x;a[k+1]=a[k+4]=y;a[k+2]=d;a[k+5]=wet;
   if(rot)o.motion.push([k,rot,d])
  }
+ // Integrate the depths over the neighbourhood visible from both extreme
+ // views. An abrupt depth step would expose a strip of unknown texels as
+ // the camera leaves the projection centre. Smooth only the reconstruction,
+ // keeping every colour/UV, with the walkable floor as a boundary condition.
+ const z=new Float32Array(N*M),buf=new Float32Array(N*M);
+ for(let k=0;k<z.length;k++)z[k]=a[6*k+2];
+ const r=Math.ceil(30/step),div=1/(2*r+1);
+ for(let pass=0;pass<3;pass++){
+  for(let j=0;j<M;j++){
+   let row=N*j,v=0;
+   for(let i=-r;i<=r;i++)v+=z[row+max(0,i)];
+   for(let i=0;i<N;i++){
+    buf[row+i]=v*div;
+    v+=z[row+min(N-1,i+r+1)]-z[row+max(0,i-r)]
+   }
+  }
+  for(let i=0;i<N;i++){
+   let v=0;
+   for(let j=-r;j<=r;j++)v+=buf[i+N*max(0,j)];
+   for(let j=0;j<M;j++){
+    z[j*N+i]=v*div;
+    v+=buf[i+N*min(M-1,j+r+1)]-buf[i+N*max(0,j-r)]
+   }
+  }
+ }
+ for(let k=0;k<z.length;k++){
+  const y=a[k*6+1],bed=ground(y);
+  a[k*6+2]=mix(z[k],bed,soft(385,590,y)*.84)
+ }
  o.animate=(time,bell,answer)=>{
   let phase=time*1.6,heave=sin(phase)*1.46,roll=.0028*sin(phase*.82);
   for(let [k,tag,d] of o.motion){
@@ -177,13 +206,19 @@ function body(t,m,index){
   const ax=sin(p.heading),az=-cos(p.heading),ca=cos(dyaw),sa=sin(dyaw),bounce=run*(6-5*cos(phase*2)),breath=sin(time*2.34)*2.5;
   const sx=sc*(C?1.079:1.027),shape=C?.965:.976;
   const sinHip=sin(phase),fall=sin(phase*2);
+  const ankles=(C?[[264,379],[641,777],[1167,1167],[1555,1667]]:[[270,386],[706,810],[1210,1210],[1550,1673]])[index];
+  const soles=(C?[[793,811],[801,802],[807,809],[814,800]]:[[827,836],[836,835],[836,838],[841,833]])[index];
+  o.support=ankles.map((x,i)=>[
+    6*(Math.round((soles[i]-top+18)/step)*cols+Math.round((x-L)/step)+(side&&i===0?n:0)),
+    1-clamp((i===0?1:-1)*sinHip*run,0,.93)
+  ]);
   // Stance foot is planted through mid-stride; the returning ankle lifts
   // while the shin trails the flexed knee. Arms counter-swing.
   for(let q of used){
    let l=q*9,k=q*6,X=weights[l],Y=weights[l+1],D=weights[l+2],scarf=weights[l+3],cape=weights[l+4],leg=weights[l+5],right=weights[l+6],arm=weights[l+7],head=weights[l+8];
    const sway=sin(time*3.86+X*.018+Y*.003)+.39*sin(time*6.7+X*.031);
-   const wx=mirror*(X*(1+(shape-1)*head)+scarf*sway*5+cape*run*-17);
-   let wy=Y+breath*soft(240,635,Y)+sway*(scarf*13+cape*8)+bounce*(1-leg);
+   const wx=mirror*(X*(1+(shape-1)*head)+scarf*(sway*6-(C?39:105))+cape*(run*-17-(C?0:16)));
+   let wy=Y+breath*soft(240,635,Y)+sway*(scarf*12+cape*8)-scarf*(C?4:10)+bounce*(1-leg);
    let wz=D+scarf*sway*13+cape*11*sin(time*3.81+X*.02);
    const armStretch=arm*shift*36*(X>0?-1:1)*mirror;
    const level=soft(C?251:292,46,Y),knee=soft(235,138,Y)*soft(10,139,Y);
@@ -198,7 +233,7 @@ function body(t,m,index){
     let v=wy+rise-.414*az*forward;
     let dep=wz*ca-wx*sa+.914*az*forward+Y*.43;
     if(rear){dep-=89;u-=13*mirror;v+=7}
-    a[k2]=p.x+u*sx;a[k2+1]=p.y-sc*v;a[k2+2]=ground(p.y)+dep*sc+19;
+    a[k2]=p.x+u*sx;a[k2+1]=p.y-sc*v;a[k2+2]=ground(p.y)+dep*sc+65;
     a[k2+5]=(rear?.74:1)+clamp(-wx*.00054*sa,-.075,.075);
    }
   }
@@ -220,9 +255,40 @@ function project(x,y,d,b){
  const f=F/(F+d-zz);
  return [836+xx*f,470.5+yy*f,zz*f]
 }
+// Small orthographic shadow map. Project the animated vertices towards
+// the quay along the key light. Contact follows the two independent soles.
+const sw=224,sh=144,occlusion=new Uint8Array(sw*sh),penumbra=new Uint8Array(sw*sh);
+function cast(model,m,p){
+ const pts=model.v,orig=model.t.word,s=sOf(p.y),scale=.321/s;
+ const ray=m.ink?.61:1.012,mask=occlusion;
+ mask.fill(0);
+ for(let k=0;k<pts.length;k+=6){
+  const tint=pts[k+5];
+  if(!tint||(orig[(pts[k+3]|0)+(pts[k+4]|0)*model.t.w]>>>24)<80)continue;
+  const h=max(0,p.y-pts[k+1]),x=pts[k]-p.x;
+  const xx=(168.5+scale*(x*.86-h*ray))|0,yy=(40.5+scale*(h*ray*.425+x*.116))|0;
+  if(xx<2||xx>=sw-2||yy<2||yy>=sh-2)continue;
+  const j=yy*sw+xx;
+  for(let i=-sw;i<=sw;i+=sw)mask[j+i-1]=mask[j+i]=mask[j+i+1]=255
+ }
+ for(let pass=0;pass<2;pass++){
+  penumbra.fill(0);
+  for(let y=2;y<sh-2;y++)for(let i=sw*y+2;i<sw*y+sw-2;i++)
+   penumbra[i]=(mask[i-2]+mask[i-1]+mask[i]+mask[i+1]+mask[i+2])*.2;
+  for(let i=sw*2;i<sw*(sh-2);i++)mask[i]=(penumbra[i-2*sw]+penumbra[i-sw]+penumbra[i]+penumbra[i+sw]+penumbra[i+2*sw])*(pass?.106:.2)
+ }
+ for(const [idx,force] of model.support){
+  const center=168+(pts[idx]-p.x)*scale,shoe=40+(pts[idx+1]-p.y)*scale-1;
+  for(let i=-6;i<=6;i++)for(let j=-14;j<=14;j++){
+   const q=(floor(shoe)+i)*sw+floor(center)+j;
+   mask[q]=min(247,mask[q]+force*174*exp(-(i*i*.122+j*j*.016)))
+  }
+ }
+ return mask
+}
 function prepare(mdl,p,b){
  const [i,mirror,extra]=select(p),model=mdl.actors[i];
- model.pose(p,mirror,extra);
+ model.pose(p,mirror,extra);cast(model,mdl.m,p);
  mdl.world.animate(p.t,p.bell,p.wave);
  const f=project(p.x,p.y,ground(p.y),b);
  b.foot=f;
@@ -259,7 +325,7 @@ function gpu(c,g){
  precision highp float;
  in vec2 uv;
  in float detail;
- uniform sampler2D tex;
+ uniform sampler2D tex,shadowTex;
  uniform vec4 foot;
  uniform vec4 sun;
  uniform float clock;
@@ -291,21 +357,21 @@ function gpu(c,g){
   float flash=sun.z*exp(-length(p-vec2(sun.w,174.))*.009);
   rgb+=flash*vec3(.44,.29,.112);
   vec2 q=(p-foot.xy)/foot.z;
-  float ao=exp(-dot(q*vec2(.019,.079),q*vec2(.019,.079)));
-  vec2 s=vec2(q.x*.903-q.y*.43,q.x*.43+q.y*.903);
-  float t=clamp(-s.x/363.,0.,1.);
-  float w=mix(18.,51.,smoothstep(.02,.71,t))*(1.-.5*smoothstep(.69,.79,t));
-  w+=21.*smoothstep(.77,.88,t);
-  float body=exp(-pow(abs(s.y/w),2.)) * smoothstep(35.,-24.,s.x)*(1.-smoothstep(288.,385.,-s.x));
-  float hat=exp(-dot((s+vec2(294.,0.))/vec2(64.,39.),(s+vec2(294.,0.))/vec2(64.,39.)));
-  float shade=(ao*.54+max(hat,body)*.46)*(1.-wet)*foot.w;
-  rgb*=1.-vec3(.988,.87,.592)*shade;
+  float shade=texture(shadowTex,(vec2(168.5,40.5)+q*.321)/vec2(224.,144.)).r;
+  rgb*=1.-vec3(.84,.794,.632)*shade*(1.-wet);
   color=vec4(rgb,1.);
  }` .replace('smoothstep(35.,-24.,s.x)','(1.-smoothstep(-24.,35.,s.x))')));
  g.linkProgram(program);if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error(g.getProgramInfoLog(program));
  g.useProgram(program);
  const u={};for(let n of ['view','orient','size','clock','foot','pass','sun'])u[n]=g.getUniformLocation(program,n);
  g.enable(g.DEPTH_TEST);g.depthFunc(g.LEQUAL);g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA);
+ const shadow=g.createTexture();
+ g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_2D,shadow);
+ for(const a of [g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,a,g.CLAMP_TO_EDGE);
+ for(const a of [g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER])g.texParameteri(g.TEXTURE_2D,a,g.LINEAR);
+ g.texStorage2D(g.TEXTURE_2D,1,g.R8,sw,sh);
+ g.uniform1i(g.getUniformLocation(program,'shadowTex'),1);
+ g.activeTexture(g.TEXTURE0);
  function draw(o,pass){
   const t=o.t;
   if(!t.gl){
@@ -330,10 +396,13 @@ function gpu(c,g){
  }
  return function(mdl,p,b){
   const actor=prepare(mdl,p,b),m=mdl.m;
+  g.activeTexture(g.TEXTURE1);
+  g.texSubImage2D(g.TEXTURE_2D,0,0,0,sw,sh,g.RED,g.UNSIGNED_BYTE,occlusion);
+  g.activeTexture(g.TEXTURE0);
   g.viewport(0,0,c.width,c.height);g.clearColor(.066,.206,.225,1);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
   g.uniform4f(u.view,b.x,b.y,2/b.w,2/b.h);
   g.uniform4f(u.orient,b.c,b.s,b.ct,b.st);
-  g.uniform4f(u.foot,p.x,p.y,sOf(p.y)*(m.ink?.58:1),1);
+  g.uniform4f(u.foot,p.x,p.y,sOf(p.y),1);
   g.uniform4f(u.sun,...m.lamp,p.flash,m.bell[0]);g.uniform1f(u.clock,p.t);
   draw(mdl.world,0);draw(actor,1)
  }
@@ -343,6 +412,9 @@ function gpu(c,g){
 function cpu(c){
  const ctx=c.getContext('2d',{alpha:false});
  const tmp=document.createElement('canvas'),cx=tmp.getContext('2d');
+ const shad=document.createElement('canvas');shad.width=sw;shad.height=sh;
+ const sx=shad.getContext('2d'),shadow=sx.createImageData(sw,sh);
+ for(let i=0;i<shadow.data.length;i+=4){shadow.data[i]=30;shadow.data[i+1]=17;shadow.data[i+2]=41}
  let image,buf,z,oldW=0,oldH=0;
  function raster(o,b,scale,scene,ox,oy){
   const A=o.v,I=o.idx,t=o.t,w=oldW,h=oldH,ns=t.w;
@@ -411,13 +483,10 @@ function cpu(c){
    }
   }
   let [x,y]=b.foot,s=sOf(p.y);
-  ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.rotate(-.45);
-  function shade(x,w,d,str){
-   ctx.save();ctx.translate(x,0);ctx.scale(w,d);let g=ctx.createRadialGradient(0,0,.15,0,0,1);
-   g.addColorStop(0,'rgba(33,19,44,'+str+')');g.addColorStop(1,'rgba(45,30,40,0)');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore()
-  }
-  const len=m.ink?.57:1;
-  shade(-145*len,191*len,56,.37);shade(-274*len,85*len,53,.29);shade(0,59,18,.64);ctx.restore();
+  for(let i=0;i<occlusion.length;i++)shadow.data[4*i+3]=occlusion[i]*.86;
+  sx.putImageData(shadow,0,0);
+  const unit=s/.321;
+  ctx.drawImage(shad,x-168.5*unit,y-40.5*unit,sw*unit,sh*unit);
   // Supersample a small moving crop, so boot edges remain crisp on retina screens.
   const f=clamp(scale*1.35,1,2.24),lo=floor((x-b.x-252*s)*f),hi=floor((y-b.y-394*s)*f);
   reset(ceil(504*s*f),ceil(449*s*f));
