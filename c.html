@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><title>風港 C 版｜戴著風鈴的人</title><meta name="robots" content="noindex,nofollow"><meta name="description" content="在潮鳴島的風港自由走動，敲響港邊的鐘，近看阿沐的表情。"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>風港 C 版｜紅帆離岸</title><meta name="robots" content="noindex,nofollow"><meta name="description" content="在潮鳴島的風港自由走動，敲響港邊的鐘，近看阿沐的表情。"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <style>
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;overflow:hidden;background:#193943;color:#fff6dc;height:100%;font-family:"Microsoft JhengHei",sans-serif}
@@ -42,9 +42,16 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:
 #tips{letter-spacing:.03em;font-size:13px;background:#112736aa}
 @media(max-width:440px){#head{gap:4px}#head svg{width:22px}#head b{font-size:18px}#head small{font-size:10px;letter-spacing:.07em}#tools{gap:4px}#tools button{width:33px;height:33px}#tools svg{width:19px}#tips{font-size:12px;line-height:1.65}}
 @media(max-width:320px){#head svg{display:none}#tools button{width:31px;height:31px}}
+#tools button{background:#312219a3;border:1px solid #e5c59977;box-shadow:0 2px 7px #38230d36}
+#head:before{background:radial-gradient(ellipse at 30% 38%,#352219b3,transparent 68%)}
+#head b,#head small{color:#ffebb6;text-shadow:0 2px 5px #46220f}
+#tips,#act,#msg{background:#301f18bf;color:#fff2da}
+#tips{font-size:12px;padding:9px 17px}
+#head small{letter-spacing:.09em}
+@media(max-width:380px){#head small{letter-spacing:0}#head{left:10px}#tools{right:10px}}
 </style></head>
 <body><canvas id="world" tabindex="0" aria-label="風港，使用方向鍵或拖曳走動"></canvas>
-<div id="head"><svg width="40" height="44" viewBox="0 0 40 44" style="color:#ffe7ac;filter:drop-shadow(0px 1px 2px #18313c)"><path d="M17 8Q17 1 20 1T23 8M7 27C14 22 7 9 20 8C33 9 26 22 33 27Q20 31 7 27ZM11 22Q20 25 29 22M17 30Q20 37 23 30M1 35Q6 31 12 35T24 35T39 35M6 40Q10 38 15 40T26 40T35 40"/></svg><div><b>風港</b><small>潮鳴島 ・ C</small></div></div>
+<div id="head"><svg width="40" height="44" viewBox="0 0 40 44" style="color:#ffe7ac;filter:drop-shadow(0px 1px 2px #18313c)"><path d="M17 8Q17 1 20 1T23 8M7 27C14 22 7 9 20 8C33 9 26 22 33 27Q20 31 7 27ZM11 22Q20 25 29 22M17 30Q20 37 23 30M1 35Q6 31 12 35T24 35T39 35M6 40Q10 38 15 40T26 40T35 40"/></svg><div><b>風港</b><small>紅帆離岸 ・ C</small></div></div>
 <div id="tools">
 <button id="hat" title="摘帽（B）" aria-label="摘帽（B）" aria-pressed="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5.5 15c3-2 3.3-12.8 9-11 2 .5 1.8 3.4 4.7 3.7-1.5.8-3 .1-4.1-.5.7 3.8 1.7 5.2 3.5 7.5M7.4 12q4.8 2 9.1-.1M6.5 14.4C-8 18.4 16 22.8 22 16q-1-1.8-4.5-1.8M5.5 15q6 2.5 13.1-.3"/></svg></button>
 <button id="portrait" title="近看阿沐（V）" aria-label="近看阿沐" aria-pressed="false"><svg width="23" height="23" viewBox="0 0 24 24"><path d="M3 8V4H7M17 4H21V8M3 16V20H7M17 20H21V16"/><circle cx="12" cy="9" r="3.4"/><path d="M6 18C7 12 17 12 18 18"/></svg></button>
@@ -52,7 +59,8 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:
 <button id="cam" title="恢復視角（C）" aria-label="恢復視角"><svg width="23" height="23" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 16l2-6 6-2-2 6zM10 10l4 4"/></svg></button>
 <button id="info" title="操作方式" aria-label="操作方式"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 1 6 3.5Q12 12.5 12 15M12 19v.2" stroke-width="2.3"/></svg></button>
 </div><div id="tips"></div><button id="act" hidden></button><div id="msg" hidden></div><div id="stick" hidden><div></div></div>
-<div id="load">潮 鳴 島<br>風港的晨霧正在散去…</div>
+<div id="load">潮 鳴 島<br>正在繫好船繩…</div>
 <script src="three.min.js"></script>
-<script src="windport-c.js?v=c3"></script>
-</body></html>
+<script src="diorama.js?v=1"></script>
+</body>
+</html>
