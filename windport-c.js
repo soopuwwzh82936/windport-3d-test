@@ -1332,7 +1332,7 @@ for(let i of [-1,1]){
  }
 }
 
-batch(frame);cover(frame,-.096,-4.441,2.24,1.12,0,3.24);
+batch(frame);stop(-.096,-4.441,.774,.713);cover(frame,-.096,-4.441,1.82,.62,.58,3.24);
 const bell=group(frame,0,2.458,0);
 ring(bell,0,-.126,0,.106,.034,0x584734).rotation.x=0;
 lathe(bell,0,-1.083,0,[[.375,.003],[.477,0],[.48,.068],[.406,.173],[.359,.574],[.321,.716],[.275,.766],[.093,.813],[.06,.921],[.019,.924]],0xb99a51,'metal',44);
@@ -2086,6 +2086,11 @@ function updateCamera(dt){
    if(high>a.top+.48)break;
    if(high<a.y)continue;
    if(abs(P.x+dx*u-a.x)<a.w*.5+.16&&abs(P.z+dz*u-a.z)<a.d*.5+.16){hide=true;break}
+  }
+  if(a.g===frame){
+   const x=a.x-P.x,z=a.z-P.z;
+   const forward=x*dx+z*dz,side=abs(x*dz-z*dx);
+   hide=hide&&forward>.68&&side<1.016&&hypot(x,z)>1.691;
   }
   dissolve(a,hide,dt);
  }
