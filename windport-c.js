@@ -35,7 +35,7 @@ if(!needsCPU){
 function loadingCPU(){
  const label=$('load');label.style.opacity='1';label.textContent='風港　正在準備 3D 相容模式…';
  return new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src='harbor-c.js?v=c1';
+  const script=document.createElement('script');script.src='harbor-c.js?v=c2';
   script.onload=resolve;script.onerror=()=>reject(new Error('相容模式下載失敗'));document.head.append(script);
  })
 }
@@ -675,6 +675,7 @@ function rig(x,y,z,role,turn=0){
 
 // Amu.glb is exported by Blender. This deliberately small reader handles the project's
 // indexed, uncompressed glTF skin, relative morphs and vertex paint without a CDN.
+const brimShade={value:1};
 async function dressAmu(){
  const url='Amu.glb';
  let bytes;
@@ -751,9 +752,9 @@ async function dressAmu(){
   m.name='Amu / '+name;
   m.customProgramCacheKey=()=>'amu.3.'+name;
   m.onBeforeCompile=s=>{
-   Object.assign(s.uniforms,{eyeTravel,expression,sunLocal,evening:day,beamDir:key,canvasGrain:paper});
+   Object.assign(s.uniforms,{eyeTravel,brimShade,expression,sunLocal,evening:day,beamDir:key,canvasGrain:paper});
    s.vertexShader=(['Face','Iris','Ink','Lips'].includes(name)?'attribute vec3 restPoint;\n':'#define restPoint position\n')+'varying vec3 basePoint,facePos;varying vec2 paintedUV;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbasePoint=restPoint;facePos=position;paintedUV=uv;');
-   s.fragmentShader='#define AMU_'+name+'\nuniform vec2 eyeTravel;uniform vec4 expression;uniform vec3 sunLocal,beamDir;uniform float evening;uniform sampler2D canvasGrain;varying vec3 basePoint,facePos;varying vec2 paintedUV;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+   s.fragmentShader='#define AMU_'+name+'\nuniform vec2 eyeTravel;uniform vec4 expression;uniform vec3 sunLocal,beamDir;uniform float evening,brimShade;uniform sampler2D canvasGrain;varying vec3 basePoint,facePos;varying vec2 paintedUV;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
     vec3 keyView=normalize(mat3(viewMatrix)*beamDir);
     float facing=clamp(abs(normal.z),.0,1.);
     float nl=dot(normal,keyView);
@@ -860,6 +861,10 @@ async function dressAmu(){
       float highlight=pow(1.-facing,2.);
       coat=coat*.92+outgoingLight*.076+inkColor*(.064*highlight);
       coat+=ochre*.132*edge;
+    #endif
+    #if defined(AMU_Hair) || defined(AMU_Face) || defined(AMU_Strand)
+    float brimMask=smoothstep(1.757,1.842,basePoint.y+.103*basePoint.x+.011*sunLocal.z);
+    coat*=mix(vec3(1.),vec3(.534,.588,.782),brimShade*brimMask);
     #endif
     outgoingLight=coat*mix(vec3(1.),vec3(.966,.706,.657),evening);
     #if !defined(AMU_Iris) && !defined(AMU_Ink)
@@ -1033,9 +1038,18 @@ function travelHat(){
   const n=min(7,Math.floor(t*8)),w=mix(widths[n],widths[n+1],t*8-n)+extra;
   return turn(a=>{
    const k=w*(1+.039*cos(5*a+3*t)+.022*cos(8*a-8*t)+.016*sin(7*a)+.033*cos(t*42+2*a)+.025*sin(24*t+3*sin(a-.4)));
-   return O.clone().addScaledVector(X,sin(a)*k).addScaledVector(Z,cos(a)*k*(1+.065*(1-t))).addScaledVector(Y,(.018*cos(a)-.006*sin(a))*Math.exp(-10*t)).toArray()
+   const pt=O.clone().addScaledVector(X,sin(a)*k).addScaledVector(Z,cos(a)*k*(1+.065*(1-t))).addScaledVector(Y,(.018*cos(a)-.006*sin(a))*Math.exp(-10*t));
+   if(t<.145){
+    const z=t/.145;
+    const lip=brim(clamp((k-.132)/.120,0,.35),a)[1];
+    pt.y=mix(lip+.001+O.y,pt.y,z*z*(3-2*z))
+   }
+   return pt.toArray()
   })
  }
+ const lining=turn(a=>[.077*sin(a),.001+.013*cos(a),.085*cos(a)]);
+ surf(felt,[turn(a=>brim(0,a,-.007)),lining],0x231f41);
+ surf(felt,[row(.019,-.005),turn(a=>brim(.009,a,-.004))],0x31264b);
  const crown=surf(felt,span(64,t=>row(1-t)),0x414174);
  crown.userData.weave=(i,u,w)=>{
   const a=u*tau,fold=cos(w*42+2*a),sheen=cos(5*a+3*w);
@@ -1045,7 +1059,7 @@ function travelHat(){
  const strip=(a,b,d,y)=>surf(felt,span(6,t=>row(mix(b,a,t),d+.0018*sin(PI*t))),y);
  strip(.019,.104,.005,0xd58a31);strip(.033,.094,.0066,0xffb733);
  strip(.094,.102,.0065,0xffdd81);strip(.024,.031,.0067,0x945327);
- const clasp=group(felt,.133,.045,.074,1.032);
+ const clasp=group(felt,...row(.046,.009)[12],PI/3);
  for(let j=-3;j<=3;j++){
   const a=.259*j;const rib=ball(clasp,.012*sin(a),.012*cos(a),.004,.0031,.010,.0034,0xffdf8d,'metal');rib.rotation.z=-a
  }
@@ -1068,7 +1082,7 @@ function travelHat(){
 }
 const cap=travelHat();
 function toggleHat(){
- cap.visible=!cap.visible;$('hat').setAttribute('aria-pressed',String(cap.visible));
+ cap.visible=!cap.visible;brimShade.value=Number(cap.visible);$('hat').setAttribute('aria-pressed',String(cap.visible));
  $('hat').title=cap.visible?'摘帽（B）':'戴帽（B）';$('hat').setAttribute('aria-label',$('hat').title);
  if(portrait)framing=cap.visible?.735:.483
 }
@@ -1481,12 +1495,17 @@ seaMat.onBeforeCompile=s=>{
  `+s.fragmentShader.replace('#include <color_fragment>',`
  vec2 p=wPos.xz;float t=uT;
  float d=min(length(max(vec2(0),vec2(p.x-7.67,-p.y-4.26))),length(max(vec2(0),p-vec2(-1.2,12.))));
- vec2 grid=vec2(p.x+p.y,p.y-p.x)*vec2(1.49,5.74)+vec2(.4*t,.24*t);
+ vec2 q=vec2(p.x-p.y,p.y+p.x);
+ float flow=nse(q*vec2(.52,.78)+vec2(-.15*t,.14*t));
+ vec2 grid=vec2(.875*q.x+flow,3.29*q.y+1.36*flow-.33*q.x)+vec2(.15*t,.47*t);
  float a=nse(grid+1.64*nse(.9*p-t*.29));float b=nse(p*vec2(.53,1.2)-vec2(t*.26,.15*t));float ripple=nse(grid*1.98-t*.9);
  float stepD=smoothstep(.0,7.4,d+1.64*(b-.5)+.7*(a-.5));
- vec3 base=mix(vec3(.001,.286,.28),vec3(.003,.131,.184),stepD);
+ vec3 base=mix(vec3(.001,.32,.338),vec3(.002,.116,.189),stepD);
  base+=vec3(.035,.104,.112)*(floor((a*.62+b*.33+ripple*.16)*8.)/8.-.37);
- float light=smoothstep(.77,.85,.7*a+.21*ripple+.18*b);
+ float light=smoothstep(.745,.828,.65*a+.25*ripple+.19*b);
+ float glimmer=smoothstep(.766,.863,.48*a+.44*ripple+.13*flow);
+ base+=vec3(.54,.59,.48)*glimmer*(.63-.37*dusk);
+ base*=.834+.223*flow;
  float foam=(1.-smoothstep(.01,.098,abs(d-.09-.10*sin(p.y*4.+t*2.)-b*.38)))*smoothstep(.17,.65,a);
  float net=(1.-smoothstep(.018,.067,abs(a*.65+b*.35-.56)))*smoothstep(.25,.81,b);
  float reflection=0.;
@@ -1500,8 +1519,8 @@ seaMat.onBeforeCompile=s=>{
  float wallD=length(max(vec2(0),vec2(p.x-3.3-.51*max(.0,p.y+2.4)-.12*pow(max(0.,p.y+2.4),2.),-p.y-4.21)));
  base*=.69+.31*smoothstep(.0,.82,wallD+.22*(b-.5)); 
  base+=vec3(.74,.26,.034)*reflection*reflection*(.018+1.74*dusk)*(.38+1.61*smoothstep(.41,.76,a));
- base+=vec3(.4,.56,.58)*(light*.256+foam*.241+net*.035)+vec3(.034,.075,.091)*smoothstep(.58,.98,ripple);
- diffuseColor=vec4(base*mix(vec3(1.),vec3(.71,.65,.91),dusk),mix(.647,.962,smoothstep(.09,2.88,d)));
+ base+=vec3(.4,.56,.58)*(light*.335+foam*.214+net*.019)+vec3(.034,.075,.091)*smoothstep(.58,.98,ripple);
+ diffuseColor=vec4(base*mix(vec3(1.),vec3(.71,.65,.91),dusk),mix(.72,.971,smoothstep(.09,2.88,d)));
  `);
 };
 const sea=new T.Mesh(seaGeo,seaMat);sea.position.y=-.557;sea.receiveShadow=true;sea.renderOrder=1;scene.add(sea);
@@ -1690,14 +1709,14 @@ function lookCloser(on){
  $('portrait').setAttribute('aria-label',$('portrait').title);help()
 }
 $('portrait').onclick=()=>lookCloser(!portrait);
-const help=()=>{$('tips').innerHTML=portrait?(mobile?'點一下打招呼　拖曳旋轉　雙指縮放':'<em>拖曳</em> 旋轉　<em>滾輪</em> 縮放　點一下打招呼　<em>B</em> 戴帽／摘帽　<em>M</em> 想念　<em>V</em> 返回　<em>H</em> 隱藏介面'):mobile?'<em>拖曳</em> 走動　輕點地面前往　雙指縮放、轉向':'<em>WASD</em> 或點地面走動　<em>右鍵拖曳</em> 轉視角　<em>滾輪</em> 縮放　<em>V</em> 近看　<em>B</em> 摘帽　<em>E</em> 互動　<em>H</em> 隱藏介面';tipTime=clock+8};
+const help=()=>{$('tips').innerHTML=portrait?(mobile?'點一下打招呼　拖曳旋轉　雙指縮放':'<em>拖曳</em> 旋轉　<em>滾輪</em> 縮放　點一下打招呼　<em>B</em> 戴帽／摘帽　<em>M</em> 想念　<em>V</em> 返回　<em>H</em> 隱藏介面'):mobile?'<em>拖曳</em> 走動　輕點地面前往　雙指縮放、轉向':'<em>WASD</em> 或點地面走動　<em>右鍵拖曳</em> 轉視角　<em>滾輪</em> 縮放　<em>V</em> 近看　<em>B</em> 戴帽／摘帽　<em>E</em> 互動　<em>H</em> 隱藏介面';tipTime=clock+8};
 help();
 function resetCamera(){if(portrait){turnHead=.405;tiltHead=.012;framing=cap.visible?.735:.483;return}yaw=PI/4;tilt=.49;zoom=1;angle=yaw+Math.atan2(sin(angle-yaw),cos(angle-yaw))}
 function changeTime(){dark=!dark;$('light').setAttribute('aria-pressed',dark?'true':'false')}
 $('light').onclick=changeTime;$('cam').onclick=resetCamera;$('info').onclick=help;$('act').onclick=()=>interact?.fn();
 function clearMovement(){pointers.clear();keys.clear();touch.hidden=true;touchVec.set(0,0);route=[];goalRing.visible=false}
 window.addEventListener('blur',clearMovement);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearMovement()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearMovement();else last=performance.now()});
 addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey)return;
  if(e.code==='Space'&&document.activeElement.tagName==='BUTTON')return;
@@ -1981,10 +2000,10 @@ const finish=new T.ShaderMaterial({
   float outline=smoothstep(.06,.34,max(max(lum(e),lum(w)),max(lum(n),lum(s)))-Y);
   rgb=mix(rgb,vec3(.12,.086,.175),(.12+.11*closeUp)*outline);
   vec3 seaGlass=vec3(.043,.042,.075);
-  rgb=rgb*vec3(.957,.956,.931)+vec3(.014,.014,.017);
+  rgb=rgb*vec3(.945,.973,.956)+vec3(.014,.014,.017);
   rgb+=seaGlass*(1.-smoothstep(.19,.76,Y));
   rgb+=vec3(.053,.026,.004)*smoothstep(.69,.98,Y);
-  rgb+=vec3(.081,.036,.011)*smoothstep(.15,1.2,v.y*.56+v.x*.63)*(.56+dusk);
+  rgb+=vec3(.061,.034,.014)*smoothstep(.15,1.2,v.y*.56+v.x*.63)*(.56+dusk);
   
   float shade=1.-smoothstep(.19,.818,Y);
   rgb+=mix(vec3(.014,.014,.031),vec3(-.005,.012,.048),dusk)*shade;
@@ -2095,9 +2114,11 @@ async function switchToCPU(){
 function frame3D(now){
  if(!software&&(needsCPU||renderer.getContext().isContextLost())){switchToCPU().catch(report);return}
  if(software&&!first&&now-last<(portrait?50:33)) {requestAnimationFrame(frame3D);return}
- let dt=clamp((now-last)/1000,.001,.078);last=now;clock+=dt;seaT.value=clock;
+ let dt=clamp((now-last)/1000,.001,first?.033:.224);last=now;
  if(!document.hidden){
-  walk(dt);updateCamera(dt);for(let f of dynamic)f(clock);
+  const slices=Math.ceil(dt/.049),step=dt/slices;
+  for(let i=0;i<slices;i++){clock+=step;walk(step)}
+  seaT.value=clock;updateCamera(dt);for(let f of dynamic)f(clock);
   if(!portrait&&(vel>.035||clock-shadowAt>.14||clock-toll<2.4||clock-catTime<3.4)){sun.shadow.needsUpdate=true;shadowAt=clock}
   try{renderHarbor()}catch(e){
    if(software){report(e);return}

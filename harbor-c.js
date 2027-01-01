@@ -99,6 +99,10 @@ window.harborSoftware=function({T,canvas,scene,amu,hero,sun,softbox,sea,mats,occ
    const spec=pow(sat((nl+facing)/sqrt(2+2*sunDir.dot(eye))),31);
    R+=spec;G+=spec*.78;B+=spec*.47
   }
+  if(cap.visible&&(name==='Hair'||name==='Face'||name==='Strand')){
+    const strength=smooth(1.757,1.842,y+.103*x+.011*amu.sunLocal.value.z);
+    R*=1-.466*strength;G*=1-.412*strength;B*=1-.218*strength
+   }
   const rim=(1-facing)**3*sat(nl+.22)*(.221+.37*palette);
   vert[k+3]=srgb(R+rim);vert[k+4]=srgb(G+rim*.54);vert[k+5]=srgb(B+rim*.2)
  }
@@ -254,7 +258,7 @@ window.harborSoftware=function({T,canvas,scene,amu,hero,sun,softbox,sea,mats,occ
  // The sea is the intersection of each orthographic ray with the water plane.
  function tide(out,proj){
   const {w,h,p,z}=out,m=proj.clone().invert().elements;
-  const wave=new Float32Array(8192);
+  const wave=new Float32Array(8192),crests=[];
   for(let i=0;i<wave.length;i++)wave[i]=sin(i*.02454)+.44*cos(i*.04908)+.27*sin(i*.1227);
   for(let y=0,i=0;y<h;y++){
    let d=(sea.position.y-m[13]-m[5]*y)/m[9];
@@ -270,8 +274,20 @@ window.harborSoftware=function({T,canvas,scene,amu,hero,sun,softbox,sea,mats,occ
     const base=(.946+curl*.041+ripple*.064)*(1-.38*depthCue);
     p[i]=pack((21+7*curl+5*ripple+glint)*f+red(p[i])*shallow,
      ((147-58*depth)*base+glint)*f+green(p[i])*shallow,((151-37*depth)*base+glint)*f+blue(p[i])*shallow);
-    z[i]=d
+    z[i]=d;
+    if(ripple>.879&&f>.68)crests.push(x,y,curl*1.6+.5*X+.51*Z,(ripple-.879)*f)
    }
+  }
+  out.crests=new Float32Array(crests)
+ }
+ function shimmer(t){
+  const {p,w,h}=view,offset=(plate.w-w)/2,high=plate.crests;
+  for(let i=0;i<high.length;i+=4){
+   const x=high[i]-offset-dx,y=high[i+1]-offset-dy;
+   if(x<0||x>=w||y<0||y>=h)continue;
+   const k=y*w+x,old=p[k];
+   const l=max(0,sin(high[i+2]+2.3*t))**5*high[i+3]*77;
+   if(l>1)p[k]=pack(red(old)+l,green(old)+l*.91,blue(old)+l*.71)
   }
  }
  function bake(cam,m,pad){
@@ -384,11 +400,11 @@ window.harborSoftware=function({T,canvas,scene,amu,hero,sun,softbox,sea,mats,occ
   }
   if(!portrait)backdrop=null;
   scene.updateMatrixWorld(true);
-  palette=0;sunDir=new T.Vector3(12,14,1.2).normalize();
+  palette=0;sunDir=new T.Vector3(12,13.2,2.44).normalize();
   if(!lightSpace)sunlight();
   eye=new T.Vector3().setFromMatrixColumn(cam.matrixWorld,2);
   let m=project(cam,W,H,0);
-  if(!portrait||!backdrop)harbor(cam,m);if(!portrait)contact(m);
+  if(!portrait||!backdrop)harbor(cam,m);if(!portrait){shimmer(time);contact(m)}
   if(portrait){
    if(!backdrop)backdrop=blur(view);
    view.p.set(backdrop);view.z.fill(1e8);
