@@ -2,10 +2,10 @@
 const $=id=>document.getElementById(id);
 const report=e=>{
  const load=$('load');load.style.opacity='1';load.classList.add('failed');
- const gpu=/webgl|context|顯示|繪圖|重新開啟檔案/i.test(String(e.message||e));
+ const gpu=/webgl|context|顯示|繪圖/i.test(String(e.message||e));
  const pane=document.createElement('section'),title=document.createElement('h1'),info=document.createElement('p');
- title.textContent=gpu?'無法啟動 3D 畫面':'風港載入失敗';
- info.textContent=gpu?'這個視窗無法啟用 WebGL。請複製測試網址，貼到 Chrome、Edge 或 Safari 開啟。若仍無法顯示，請確認瀏覽器已開啟硬體加速。':'場景或角色檔案未載入完成。請確認網路連線後重試。';
+ title.textContent=gpu?'相容模式無法啟動':'風港載入失敗';
+ info.textContent=gpu?'這個視窗無法建立繪圖畫布。請在 Chrome、Edge 或 Safari 開啟測試網址。':'場景或角色檔案未載入完成。請確認網路連線後重試。';
  const copy=document.createElement('button'),refresh=document.createElement('button');copy.textContent='複製測試網址';refresh.textContent='重新載入';
  copy.onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+location.pathname);copy.textContent='已複製'}catch{const f=document.createElement('input');f.readOnly=true;f.value=location.origin+location.pathname;f.setAttribute('aria-label','測試網址');copy.replaceWith(f);f.select()}};
  refresh.onclick=()=>location.reload();pane.append(title,info,copy,refresh);load.replaceChildren(pane);console.error(e)
@@ -15,13 +15,31 @@ const T=THREE,PI=Math.PI,tau=PI*2,{sin,cos,abs,max,min,sqrt,pow,atan2,hypot}=Mat
 let seed=84721;const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296),rand=(a,b)=>a+(b-a)*rnd(),pick=a=>a[Math.floor(rnd()*a.length)],clamp=(x,l,h)=>max(l,min(x,h)),mix=(a,b,k)=>a+(b-a)*k;
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),c=x=>new T.Color(x),canvas=$('world'),scene=new T.Scene(),cam=new T.OrthographicCamera(-9,9,5,-5,0.1,120);
 const mobile=matchMedia('(pointer: coarse)').matches;
-let renderer;
-try{renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer:false})}
-catch(firstError){
- if(!/webgl|context/i.test(String(firstError)))throw firstError;
- renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'default',preserveDrawingBuffer:false});
+// A 2D drawing surface cannot be acquired on a canvas that has had a GL
+// context. Keep the input canvas in place, including during context loss.
+let renderer,software,needsCPU=new URLSearchParams(location.search).get('mode')==='compat';
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();needsCPU=true});
+if(!needsCPU){
+ for(const antialias of [true,false]){
+  try{
+   const opts={antialias,alpha:false,powerPreference:antialias?'high-performance':'default',preserveDrawingBuffer:false};
+   const gl=canvas.getContext('webgl2',opts);
+   if(!gl||gl.isContextLost())continue;
+   renderer=new T.WebGLRenderer({canvas,context:gl,...opts});
+   renderer.outputColorSpace=T.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+   break
+  }catch(error){console.warn('風港 3D',error);renderer=null}
+ }
+ if(!renderer)needsCPU=true
 }
-renderer.outputColorSpace=T.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+function loadingCPU(){
+ const label=$('load');label.style.opacity='1';label.textContent='風港　正在準備 3D 相容模式…';
+ return new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='harbor-cpu.js?v=7';
+  script.onload=resolve;script.onerror=()=>reject(new Error('相容模式下載失敗'));document.head.append(script);
+ })
+}
+if(needsCPU)await loadingCPU();
 scene.background=c(0x20847e);scene.fog=new T.FogExp2(0xafa0aa,.006);
 const sun=new T.DirectionalLight(0xffdfac,2.15),hem=new T.HemisphereLight(0xfff6eb,0xcda0a5,1.7),sky=new T.DirectionalLight(0xc7dfff,.52);
 sky.position.set(-6,5,-9);sun.position.set(10,17,7);sun.castShadow=true;
@@ -977,7 +995,7 @@ async function dressAmu(){
   head.getWorldQuaternion(orient);sunLocal.value.copy(key.value).applyQuaternion(orient.invert())
  }
  const limbs=a=>['.R','.L'].map(k=>links[a+k]);
- return {parent,body,head,links,wind,illuminate,glance,remember,legs:limbs('Leg'),shins:limbs('Shin'),feet:limbs('Foot'),arms:limbs('Arm'),fore:limbs('Elbow')}
+ return {parent,body,head,links,wind,illuminate,glance,remember,eyeTravel,expression,sunLocal,legs:limbs('Leg'),shins:limbs('Shin'),feet:limbs('Foot'),arms:limbs('Arm'),fore:limbs('Elbow')}
 }
 const amu=await dressAmu(),hero=amu.parent;
 // Keep the first edition's garden planting seed independent of future costume edits.
@@ -1745,7 +1763,7 @@ for(const m of [...opaque,mats.metal]){
  };
  m.onBeforeCompile=paintLayer
 }
-const ground=new T.WebGLRenderTarget(1,1,{samples:mobile?0:2,depthBuffer:true,colorSpace:T.SRGBColorSpace});
+const ground=new T.WebGLRenderTarget(1,1,{samples:mobile||needsCPU||!renderer?.getContext().getContextAttributes()?.antialias?0:2,depthBuffer:true,colorSpace:T.SRGBColorSpace});
 
 // Portrait lens. Render the same rig against the live harbour from the character's eye level.
 // Sky and receding headlands visible from the low portrait lens.
@@ -1789,6 +1807,8 @@ function exposePortrait(){
  view.left=-h*aspect;view.right=h*aspect;view.top=h;view.bottom=-h;view.updateProjectionMatrix();
  const target=v(P.x,P.y+1.738-.767*clamp((framing-.55)/1.59,0,1)+.19*max(0,.55-framing),P.z);
  const gaze=v(sin(a)*cos(p),sin(p),cos(a)*cos(p));view.position.copy(target).addScaledVector(gaze,1.12+scale*.881);view.lookAt(target);
+ softbox.position.set(sin(a-.96),.63,cos(a-.96));rimLight.position.set(sin(a+2.47),.56,cos(a+2.47));
+ if(software){amu.illuminate();view.updateMatrixWorld();return}
  hero.traverse(o=>o.layers.set(1));view.layers.set(0);
  const background=scene.background;
  scenery.setSize(Math.ceil(240*aspect),240);
@@ -1797,7 +1817,6 @@ function exposePortrait(){
   dome.visible=true;renderer.setRenderTarget(scenery);renderer.render(scene,cityLens);dome.visible=false;
   backdropStamp=clock;backdropAngle=a;backdropPitch=p;backdropSize=scale
  }
- softbox.position.set(sin(a-.96),.63,cos(a-.96));rimLight.position.set(sin(a+2.47),.56,cos(a+2.47));
  softbox.color.set(0xffe0c0).lerp(c(0xffb994),sunset);rimLight.color.set(0xffdc93).lerp(c(0xff8b3b),sunset);
  amu.illuminate();scene.background=null;view.layers.set(1);renderer.setClearColor(0x000000,0);
  renderer.setRenderTarget(ground);renderer.render(scene,view);
@@ -1845,6 +1864,11 @@ const finish=new T.ShaderMaterial({
 canvasScene.add(new T.Mesh(new T.PlaneGeometry(2,2),finish));
 function renderHarbor(){
  if(!portrait)amu.illuminate();
+ if(software){
+  if(portrait)exposePortrait();
+  software.draw(cam,portrait?portraitCam:null,clock,sunset);
+  return
+ }
  if(renderer.capabilities.isWebGL2){
   renderer.getDrawingBufferSize(dim);ground.setSize(dim.x,dim.y);
   finish.uniforms.closeUp.value=portrait?1:0;
@@ -1855,7 +1879,13 @@ function renderHarbor(){
 
 let focus=v(P.x,P.y,P.z),sizeY=10,aspect=1;
 function resize(){
- aspect=innerWidth/innerHeight;renderer.setPixelRatio(min(devicePixelRatio,1.8,Math.sqrt(3000000/innerHeight/innerWidth)));renderer.setSize(innerWidth,innerHeight,false);
+ aspect=innerWidth/innerHeight;
+ if(!needsCPU){
+  try{
+   renderer.setPixelRatio(min(devicePixelRatio,1.8,Math.sqrt(3000000/max(1,innerHeight*innerWidth))));
+   renderer.setSize(innerWidth,innerHeight,false)
+  }catch{needsCPU=true}
+ }
  sizeY=clamp(15.34/aspect,8.445,16.375)
 }
 addEventListener('resize',resize);resize();
@@ -1876,9 +1906,19 @@ function dissolve(a,hide,dt){
   m.material=a.amount?fade:solid;fade.opacity=solid.opacity*alpha
  }
 }
+let lensRequest=1,lensChanged=0;
 function updateCamera(dt){
  let k=1-Math.exp(-dt*14);
- if(!portrait)yaw+=(key('KeyQ')-key('KeyR'))*dt*1.7;angle=mix(angle,yaw,k);pitch=mix(pitch,tilt,k);lens=mix(lens,zoom,k);
+ if(!portrait)yaw+=(key('KeyQ')-key('KeyR'))*dt*1.7;
+ if(software){
+  // A new angle requires re-projecting the entire town. Combine all changes
+  // from a wheel/drag gesture and keep normal camera tracking while walking.
+  if(zoom!==lensRequest){lensRequest=zoom;lensChanged=performance.now()}
+  if(!pointers.size){
+   angle=yaw;pitch=tilt;
+   if(performance.now()-lensChanged>=120)lens=zoom
+  }
+ }else{angle=mix(angle,yaw,k);pitch=mix(pitch,tilt,k);lens=mix(lens,zoom,k)}
  let h=sizeY/lens/2,w=h*aspect;
  cam.left=-w;cam.right=w;cam.top=h;cam.bottom=-h;cam.updateProjectionMatrix();
  focus.lerp(P,k);
@@ -1909,17 +1949,31 @@ function updateCamera(dt){
 }
 let shadowAt=-10;
 let last=performance.now(),first=true;
+async function switchToCPU(){
+ needsCPU=true;
+ if(!window.harborSoftware)await loadingCPU();
+ software=window.harborSoftware({T,canvas,scene,amu,hero,sun,softbox,sea,mats,occluders,residents,
+  moving:[hero,bell,shell,cat,goalRing,fish]});
+ document.body.dataset.renderer='compat';
+ const note=document.createElement('div');note.id='mode-note';note.role='status';note.textContent='3D 相容模式';
+ document.body.append(note);setTimeout(()=>note.remove(),4400);
+ first=true;last=performance.now();requestAnimationFrame(frame3D)
+}
 function frame3D(now){
+ if(!software&&(needsCPU||renderer.getContext().isContextLost())){switchToCPU().catch(report);return}
+ if(software&&!first&&now-last<(portrait?50:33)) {requestAnimationFrame(frame3D);return}
  let dt=clamp((now-last)/1000,.001,.078);last=now;clock+=dt;seaT.value=clock;
  if(!document.hidden){
   walk(dt);updateCamera(dt);for(let f of dynamic)f(clock);
   if(!portrait&&(vel>.035||clock-shadowAt>.14||clock-toll<2.4||clock-catTime<3.4)){sun.shadow.needsUpdate=true;shadowAt=clock}
-  renderHarbor();
+  try{renderHarbor()}catch(e){
+   if(software){report(e);return}
+   console.warn('切換風港繪圖模式',e);switchToCPU().catch(report);return
+  }
   if(first){first=false;$('load').style.opacity='0';canvas.focus();document.body.dataset.ready='1'}
  }
  requestAnimationFrame(frame3D)
 }
-canvas.addEventListener('webglcontextlost',()=>report(new Error('請重新開啟檔案。')));
 requestAnimationFrame(frame3D)
 }
 boot().catch(report);

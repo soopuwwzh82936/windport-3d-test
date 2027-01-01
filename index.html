@@ -4,6 +4,9 @@
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;overflow:hidden;background:#193943;color:#fff6dc;height:100%;font-family:"Microsoft JhengHei",sans-serif}
 canvas{width:100%;height:100%;display:block;touch-action:none;outline:none;cursor:crosshair}
+#painted{position:fixed;inset:0;pointer-events:none}
+#painted+#world{position:relative;opacity:0}
+#mode-note{position:fixed;top:max(72px,env(safe-area-inset-top));right:22px;font-size:13px;padding:7px 13px;border-radius:20px;background:#132f43dd;color:#fff3dc;pointer-events:none}
 button{cursor:pointer;border:0;font:inherit;color:inherit}
 #head,#tips,#tools,#act,#msg,#stick{position:fixed;z-index:2}
 #head{left:max(22px,env(safe-area-inset-left));top:max(20px,env(safe-area-inset-top));display:flex;gap:13px;align-items:center;pointer-events:none;text-shadow:0 2px 4px #173549,0 0 14px #142638}
@@ -43,5 +46,5 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:
 </div><div id="tips"></div><button id="act" hidden></button><div id="msg" hidden></div><div id="stick" hidden><div></div></div>
 <div id="load">潮 鳴 島<br>風港的晨霧正在散去…</div>
 <script src="three.min.js"></script>
-<script src="windport.js"></script>
+<script src="windport.js?v=7"></script>
 </body></html>
