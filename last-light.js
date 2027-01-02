@@ -5,8 +5,8 @@ const LastLight=(()=>{
  const {PI,sin,cos,atan2,sqrt,min,max,hypot,abs,exp}=Math,TAU=2*PI;
  const clamp=(n,l=0,h=1)=>min(h,max(l,n)),lerp=(a,b,t)=>a+(b-a)*t;
  const length=(s,c)=>hypot(c.x-s.x,c.y-s.y),direction=(s,c)=>atan2(c.y-s.y,c.x-s.x);
- const key='windport:last-light:1';
- function memory(){
+ function memory(rehearsal=false){
+  const key='windport:last-light:1'+(rehearsal?':rehearsal':'');
   let bag={};
   try{bag=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
   const flags=['talked','letter','wall','bell','sailed','whale','rescued','dawn','played','mute'];
@@ -167,6 +167,7 @@ const LastLight=(()=>{
    if(clock-history>2.5&&speed>5){save();history=clock}
    const near=length(ship,light)<229?'light':!found&&length(ship,whale)<122?'whale':!towed&&length(ship,wreck)<140?'wreck':blocked?'whirl':'';
    if(near!==nearby){
+    if(nearby&&priority>=3&&clock-flare>1.2){priority=0;until=clock}
     nearby=near;
     if(near==='light'){met=true;say('燈塔就在眼前。再敲一聲，讓她知道你來了。',5,6)}
     if(near==='whale')say('有東西在船底輕輕地唱。試著回牠一聲。',4.2,4);
@@ -175,8 +176,8 @@ const LastLight=(()=>{
    }
   }
   function tick(dt,x=0,y=0){
-   const n=Math.ceil(min(.16,dt)*80);
-   for(let j=0;j<n;j++)step(min(.16,dt)/n,x,y)
+   const n=Math.ceil(min(.4,dt)*80);
+   for(let j=0;j<n;j++)step(min(.4,dt)/n,x,y)
   }
   function pause(value){paused=value;helm=null;if(value&&!finished)save()}
   say(prior?'航跡還在。向燈塔回一聲，就能讓她看見你。':'往東北尋找燈塔。敲鐘能平息急流，也能聽見回音。',5.3);

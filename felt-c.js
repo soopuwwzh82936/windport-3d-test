@@ -283,6 +283,10 @@ function FeltCast(t){
    let x=w*(85+75*f)+f*f*48+gather*3*f;
    let z=-(72+f*155)*l+side*4-10+8*gather*f;
    let u=706-w*(41+59*f)-f*9,v=mix(440-17*w,581-63*w*w,f);
+   // Stop the embroidered trim just before the bag in the rear chart.
+   // Wrap the excess cloth back into the indigo strip on that same panel.
+   const limit=751-11*smooth(489,568,v);
+   u-=max(0,u-limit)*1.42;
    vertex(x,y,z,u,v,segment(fabric,f*4),(.925+.082*gather)*(side?.76:1))
   })
  }

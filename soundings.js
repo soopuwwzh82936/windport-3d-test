@@ -6,7 +6,7 @@ const opt=new URLSearchParams(location.search),touch=matchMedia('(pointer:coarse
 let can=$('harbour'),gl,render,usingGL,models={},mdl,m,loadNo=0,keyset=new Set(),contacts=new Map(),pad=[0,0],ready=false;
 let t=0,last=0,zoom=1,aim=1,yaw=0,tilt=0,inspect=false,heading=0,start=0,tip=0,deadline=0,near=-1;
 let trip=[],mission=-1,nextBell=-99,reply=-99,answer=-99,dbl=0;
-const save=LastLight.memory(),story=save.data,audio=HarbourAudio(save),lighting=HarbourLight($('mist'));
+const save=LastLight.memory(opt.get("slot")==="trial"),story=save.data,audio=HarbourAudio(save),lighting=HarbourLight($('mist'));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let mode='land',voyage=null,chart=null,drag=null,auto=-1,sequence=null,strike=null;
 let first=true,readyToSail=false,echoCount=0,lookAt=0,oldPhase=-1;
@@ -26,7 +26,7 @@ function pending(){
 }
 function soundLabel(){
  const label=audio.muted?'開啟聲音':'關閉聲音';
- $('sound').setAttribute('aria-label',label);$('sound').title=label+'（M）';
+ write('seaMute',label);$('sound').setAttribute('aria-label',label);$('sound').title=label+'（M）';
  $('sound').setAttribute('aria-pressed',String(audio.muted))
 }
 soundLabel();
@@ -51,16 +51,19 @@ function fail(){
 function resize(){
  let ratio=min(devicePixelRatio||1,2,Math.sqrt((usingGL?3830000:1780000)/(innerWidth*innerHeight)));
  can.width=Math.round(innerWidth*ratio);can.height=Math.round(innerHeight*ratio);
- lighting.resize();if(chart)chart.resize();lens(1)
+ lighting.resize();if(chart)chart.resize();lens(1);
+ if(ready&&!voyage&&(mode==="help"||mode==="letter"))render(mdl,b.subject||p,b)
 }
+let expensiveFrames=0;
 function software(){
  if(gl||!can.getContext('2d')){
-  let node=can.cloneNode(false);can.replaceWith(node);can=node
+  let node=can.cloneNode(false);can.replaceWith(node);can=node;
+  clearKeys();if(ready&&isLand())can.focus({preventScroll:true})
  }
  gl=null;usingGL=false;render=Harbor.cpu(can);resize()
 }
 try{
- if(opt.get('mode')!=='compat')gl=can.getContext('webgl2',{alpha:false,antialias:true,preserveDrawingBuffer:false});
+ if(opt.get('mode')!=='compat')gl=can.getContext('webgl2',{alpha:false,antialias:true,preserveDrawingBuffer:false,failIfMajorPerformanceCaveat:true});
  if(gl){
   render=Harbor.gpu(can,gl);usingGL=true;
   can.addEventListener('webglcontextlost',ev=>{ev.preventDefault();software()},{once:true})
@@ -90,11 +93,27 @@ function lens(dt){
  fy+=shift*(470.5-m.home[1]+m.height*.5);
  if(aspect<1.28){
   let panX=near===0?min(151,b.w*.268):near===2?-min(92,b.w*.197):near===1?0:clamp(1.35*sin(p.heading),-1,1)*min(83,b.w*.116);
-  lookAt=smooth(lookAt,panX,dt*4.8);
+  // Bring the red sail into frame when the distant bell answers.
+  // On portrait screens keep enough room on either side to walk back.
+  const home=!trip.length&&near<0&&hypot(p.x-m.home[0],p.y-m.home[1])<48;
+  if(home)panX=clamp(1198-sx-b.w*.374,0,b.w*.294);
+  const echoing=near===1&&story.bell&&isLand()&&t-reply<10&&t-reply>2.8;
+  if(echoing&&p.speed<.12)panX=clamp(1190-sx-b.w*.337,0,b.w*.32);
+  if(near===0)panX=min(198,b.w*.302);
+  // Let the player see who called out, even when the two characters
+  // cannot fit side-by-side. Movement immediately takes the camera back.
+  if(!reduced&&b.w<705&&p.motion<.04&&!contacts.size&&!trip.length&&!inspect&&isLand()){
+   const age=home?t-start:echoing?t-reply-2.83:-1;
+   if(age>=0&&age<5.1){
+    const weight=clamp((age-.55)/1.1)*clamp((5.1-age)/1.38);
+    panX+=weight*(1168-b.w*.235-sx-panX)
+   }
+  }
+  lookAt=smooth(lookAt,panX,dt*(reduced?15:4.8));
   fx=sx+lookAt*shift;
   if(near===1)fy-=52*shift
  }
- if(mode==='bell'&&!inspect){fy+=min(45,b.h*.11);}
+ if(mode==='bell'&&!inspect)fy+=min(45,b.h*.11);
  let q=Harbor.project(fx,fy,Harbor.ground(sy)+75,b);
  let dw=max(0,(1672-b.w)*.5),dh=max(0,(941-b.h)*.5);
  const left=b.w*.5+min(dw,1200*abs(pan)),top=b.h*.5+min(dh,1450*abs(elev));
@@ -116,7 +135,7 @@ async function switchTo(id){
   mdl=cur;m=mdl.m;document.body.classList.toggle('doll',!!m.ink);
   document.title='風港 · 第五聲｜'+(m.ink?'微縮紅帆':'手繪暮潮');
   for(const i of ['A','C'])$(i).setAttribute('aria-pressed',String(id===i));
-  let url=new URL(location.href);url.searchParams.set('art',id);url.searchParams.set('v','06');
+  let url=new URL(location.href);url.searchParams.set('art',id);url.searchParams.set('v','06.1');
   try{history.replaceState(null,'',url)}catch{}
   base();
   if(prev&&locationId>=0){[p.x,p.y]=m.spots[locationId];face(locationId)}
@@ -203,9 +222,9 @@ function where(x,y){
  }return [u,v]
 }
 
-function tap(x,y){
+function tap(x,y,world){
  if(inspect){p.aim+=PI*.25;return}
- let [u,v]=where(x,y);
+ let [u,v]=world||where(x,y);
  const id=m.spots.findIndex(([x,y,l,top,r,bot])=>u>=l&&u<=r&&v>=top&&v<=bot);
  if(id>=0){
   if(id===near){action();return}
@@ -320,7 +339,10 @@ function recap(){
 function beginSail(){
  audio.open();audio.effect('sail');storeProgress({sailed:true});
  modeSet('sail');readyToSail=false;
- const episode=LastLight.voyage(story,{effect:audio.effect,checkpoint:route=>storeProgress({route})});
+ const episode=LastLight.voyage(story,{effect:(id,arg)=>{
+   audio.effect(id,arg);
+   if(id==='arrive')storeProgress({dawn:true,route:null,played:true,whale:arg.found||story.whale,rescued:arg.towed||story.rescued})
+  },checkpoint:route=>storeProgress({route})});
  try{
   voyage=episode;
   chart=LanternChart($('chart'),voyage);
@@ -346,7 +368,7 @@ function pauseBoat(){
 function finish(){
  modeSet('end');
  const white=voyage.whale,rescue=voyage.towed;
- storeProgress({dawn:true,route:null,played:true,whale:white||story.whale,rescued:rescue||story.rescued});
+
  write('ending',white&&rescue?'一盞燈，三條航跡':rescue?'最後一封海上來信':white?'白鯨守著的光':'第五聲');
  write('mother',rescue?'娘一眼認出跟在紅帆後的郵船。她把點了整夜的燈吹熄了。「這下，名冊上每個人都到了。」':'「每晚我都只敲一下，怕錯過你們的暗號。」娘攤開磨紅的手。「今晚，終於有人數到第五聲了。」');
  write('keepsake',white?(rescue?'郵船載滿了沒寄出的信。白鯨一路伴著紅帆，把你們送回風港。':'白鯨把霧推開。娘把鯨形木扣交給你，又在帽尖的鈴鐺綁了紅線。'):rescue?'船長從郵袋底掏出一封信。收件人是阿沐和阿澄。':'娘在帽尖的鈴鐺上綁了一小段紅線。「下次，就算起霧也聽得見你。」')
@@ -494,7 +516,14 @@ function hud(){
 function frame(now){
  requestAnimationFrame(frame);
  if(!ready||document.hidden||now-last<(usingGL||voyage?13:26))return;
- const dt=min(.12,(now-last)*.001);last=now;
+ const elapsedFrame=(now-last)*.001;
+ const dt=min(.4,elapsedFrame);last=now;
+ if(usingGL&&!voyage&&isLand()&&p.detail<.05&&opt.get('mode')!=='gl'){
+  // Some embedded views only expose slow, software WebGL. Switch on
+  // sustained stalls, never on a single first frame or a background tab.
+  expensiveFrames=elapsedFrame>.102?expensiveFrames+1:max(0,expensiveFrames-2);
+  if(expensiveFrames>=7){software();expensiveFrames=0}
+ }
  audio.update(t+(voyage?.t||0),!!voyage);
  if(voyage){sailFrame(dt);return}
  if(mode==='letter'||mode==='help')return;
@@ -545,7 +574,7 @@ activate('how',help);activate('closeHelp',help);activate('act',action);
 activate('inspect',look);activate('leave',look);activate('restore',hide);activate('hide',hide);
 activate('home',()=>base());activate('sound',mute);activate('unhook',()=>modeSet('land'));
 activate('fold',()=>modeSet('land'));activate('keep',()=>modeSet('land'));
-activate('moor',pauseBoat);activate('resume',unpause);activate('land',land);
+activate('seaMute',mute);activate('moor',pauseBoat);activate('resume',unpause);activate('land',land);
 activate('sounder',()=>{voyage?.ping();$('chart').focus({preventScroll:true})});
 activate('welcome',homecoming);
 activate('replay',()=>{save.replay();dawn=0;reply=answer=nextBell=-99;base();say('阿澄','「阿沐！你還記得娘離開那晚的暗號嗎？」')});
@@ -618,7 +647,8 @@ addEventListener('pointerdown',e=>{
  if(!isLand()){modeSet('land');return}
  audio.open();can.setPointerCapture(e.pointerId);can.focus({preventScroll:true});
  let x=e.clientX,y=e.clientY;
- contacts.set(e.pointerId,{x,y,x0:x,y0:y,turn:e.button===2||e.shiftKey,moved:false});
+ const world=where(x,y);
+ contacts.set(e.pointerId,{world,x,y,x0:x,y0:y,turn:e.button===2||e.shiftKey,moved:false});
  if(contacts.size===2){
   let [a,b]=contacts.values();a.multi=b.multi=true;
   dbl=aim/max(1,hypot(a.x-b.x,a.y-b.y));pad=[0,0];$('pad').hidden=true
@@ -642,7 +672,7 @@ addEventListener('pointermove',e=>{
 addEventListener('pointerup',e=>{
  if(drag===e.pointerId)drag=null;
  let a=contacts.get(e.pointerId);contacts.delete(e.pointerId);pad=[0,0];$('pad').hidden=true;
- if(ready&&a&&!a.multi&&!a.moved&&!a.turn)tap(e.clientX,e.clientY)
+ if(ready&&a&&!a.multi&&!a.moved&&!a.turn)tap(e.clientX,e.clientY,a.world)
 });
 addEventListener('pointercancel',()=>{drag=null;clearKeys();cancelStrike()});
 addEventListener('lostpointercapture',ev=>{
