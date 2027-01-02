@@ -7,10 +7,11 @@ const sat=(x,a=0,b=1)=>max(a,min(b,x)),mix=(a,b,t)=>a+t*(b-a);
 function fade(a,b,x){let k=sat((x-a)/(b-a));return k*k*(3-2*k)}
 const wrap=x=>atan2(sin(x),cos(x));
 let pending;
-function load(){
- return pending||=fetch('Amu.glb').then(res=>{if(!res.ok)throw Error('Amu.glb '+res.status);return res.arrayBuffer()}).then(create)
+function load(cast){
+ const raw=pending||=fetch('Amu.glb').then(res=>{if(!res.ok)throw Error('Amu.glb '+res.status);return res.arrayBuffer()});
+ return raw.then(bytes=>create(bytes,cast))
 }
-function create(bytes){
+function create(bytes,cast){
  const bin=new DataView(bytes),size=bin.getUint32(12,true),start=28+size;
  if(bin.getUint32(0,true)!==0x46546c67||bin.getUint32(4,true)!==2)throw Error('阿沐的模型格式有誤');
  const file=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,size)));
@@ -47,7 +48,8 @@ function create(bytes){
  // Keep indexed triangles and all nonzero skin weights. Keep sparse facial
  // offsets in memory, no texture atlas or view-dependent silhouettes.
  const batches=[],morphs=[];
- let count=0;
+ let count=0,out,travel;
+ if(!cast){
  function add(name,pos,normal,colors,tri,indices,weights,uv){
   const n=pos.length/3,j=indices||new Uint16Array(n*4),w=weights||new Float32Array(n*4);
   if(!weights)for(let i=0;i<n;i++){j[i*4]=ids.Head;w[i*4]=1}
@@ -151,8 +153,7 @@ function create(bytes){
     }
     continue
    }
-   const A=shapeSet(part,s,mesh,false),C=shapeSet(part,s,mesh,true);
-   morphs.push((weights,doll)=>(doll?C:A)(weights))
+   morphs.push(shapeSet(part,s,mesh,false))
   }
  }
  // A bent, stitched wool hat tailored to the Blender hair volume. Sections
@@ -243,7 +244,7 @@ function create(bytes){
   }
   mesh.albedo=albedo
  }
- const out={idx,v:new Float32Array(count*6),support:[[0,0,0],[0,0,0]],shadow:new Float32Array(count*3),
+ out={idx,v:new Float32Array(count*6),support:[[0,0,0],[0,0,0]],shadow:new Float32Array(count*3),
     joints:links,triangleCount:idx.length/3,pose};
  // Build a separate small-screen index buffer for the harbour camera.
  // Seam vertices that control the eyes and mouth are never welded into
@@ -283,8 +284,13 @@ function create(bytes){
   return {v:new Float32Array(6*total),shadow:new Float32Array(3*total),
     idx:Uint32Array.from(tri),draw,support:out.support}
  }
- const travel=makeTravelMesh();
+ travel=makeTravelMesh();
  out.travelTriangles=travel.idx.length/3;
+ }else{
+  // The C edition reuses only the joint controller. Its head and garments
+  // have independent geometry, bind positions, proportions and materials.
+  out=cast;out.pose=pose;out.joints=links;
+ }
  const weights=Object.create(null),foot=new T.Vector3();
  // A full cycle of the gait has two planted intervals. Solve the ankle
  // against the ground, then use both segment lengths to solve the knee.
@@ -413,6 +419,7 @@ function create(bytes){
   let stride=p.stride||.609;
   out.support[0][2]=step(u,stride,run,walk,1,pelvis,cross,turn,p);
   out.support[1][2]=step((u+.5)%1,stride,run,walk,-1,pelvis,cross,turn,p);
+  if(cast)return cast.deform(links,p,scale*m.height,cam);
   parent.updateMatrixWorld(true);bones.update();
   const elev=.454-.297*inspect,sy=sin(elev),cy=cos(elev);
   const size=scale*m.height/(doll?2.29:2.045);

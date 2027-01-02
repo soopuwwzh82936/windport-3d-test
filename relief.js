@@ -155,7 +155,7 @@ function landscape(t,m,fast){
  };return o
 }
 async function build(which,fast){
- const m=maps[which],[coast,actor]=await Promise.all([load('coast'+which),QuayActor.load()]);
+ const m=maps[which],[coast,actor]=await Promise.all([load('coast'+which),which==='C'?load('amuC').then(sheet=>QuayActor.load(FeltCast(sheet))):QuayActor.load()]);
  if(coast.w!==W||coast.h!==H)throw Error('texture size');
  return {world:landscape(coast,m,fast),actor,m,which}
 }
@@ -246,6 +246,11 @@ function gpu(c,g){
    .55*cos(st.x*.09-st.y*.227+clock*1.35)+.28*sin(st.y*.49+st.x*.17-clock*1.86);
  }
  void main(){
+  if(pass==2){
+    vec4 s=texture(tex,uv);
+    if(s.a<.24)discard;
+    color=vec4(s.rgb*detail,1.);return;
+  }
   if(pass==1){
     float fleck=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5;
     color=vec4(pigment+vec3(fleck*.032),1.);return;
@@ -284,7 +289,7 @@ function gpu(c,g){
  g.activeTexture(g.TEXTURE0);
  function draw(o,pass){
   const t=o.t||{w:1,h:1};
-  if(!pass&&!t.gl){
+  if(pass!==1&&!t.gl){
    t.gl=g.createTexture();g.bindTexture(g.TEXTURE_2D,t.gl);
    g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);
    g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);
@@ -292,7 +297,7 @@ function gpu(c,g){
    g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR_MIPMAP_LINEAR);
    g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,t.img);
    g.generateMipmap(g.TEXTURE_2D)
-  }else if(!pass)g.bindTexture(g.TEXTURE_2D,t.gl);
+  }else if(pass!==1)g.bindTexture(g.TEXTURE_2D,t.gl);
   if(!o.vao){
    o.vao=g.createVertexArray();g.bindVertexArray(o.vao);
    o.buf=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,o.buf);
@@ -314,7 +319,7 @@ function gpu(c,g){
   g.uniform4f(u.orient,b.c,b.s,b.ct,b.st);
   g.uniform4f(u.foot,p.x,p.y,sOf(p.y),1);
   g.uniform4f(u.sun,...m.lamp,p.flash,m.bell[0]);g.uniform1f(u.clock,p.t);
-  draw(mdl.world,0);g.clear(g.DEPTH_BUFFER_BIT);draw(actor,1)
+  draw(mdl.world,0);g.clear(g.DEPTH_BUFFER_BIT);draw(actor,actor.t?2:1)
  }
 }
 // Software depth-buffer for webviews without WebGL. Same character surfaces
@@ -347,6 +352,18 @@ function cpu(c){
     for(let col=l,q=row*w+l;col<=r;col++,q++,B+=rx,C+=tx){
      let D=1-B-C;if(B<-.001||C<-.001||D<-.001)continue;
      let dep=D*P[a+2]+B*P[j+2]+C*P[k+2];if(dep<z[q])continue;
+     if(!scene&&t){
+      const u=D*P[a+3]+B*P[j+3]+C*P[k+3]-.5,v=D*P[a+4]+B*P[j+4]+C*P[k+4]-.5;
+      const i=u|0,m=v|0,s=u-i,h=v-m,n=i+m*ns;
+      const A=t.word[n],E=t.word[n+1],F=t.word[n+ns],G=t.word[n+ns+1];
+      if((A>>>24)<64)continue;
+      const k0=D*P[a+5]+B*P[j+5]+C*P[k+5];
+      const a0=k0*(1-s)*(1-h),a1=k0*s*(1-h),a2=k0*h*(1-s),a3=k0*h*s;
+      const rr=a0*(A&255)+a1*(E&255)+a2*(F&255)+a3*(G&255);
+      const gg=a0*(A>>8&255)+a1*(E>>8&255)+a2*(F>>8&255)+a3*(G>>8&255);
+      const bb=a0*(A>>16&255)+a1*(E>>16&255)+a2*(F>>16&255)+a3*(G>>16&255);
+      z[q]=dep;buf[q]=0xff000000|(min(255,bb)<<16)|(min(255,gg)<<8)|min(255,rr);continue
+     }
      if(!scene){
       const rr=D*P[a+3]+B*P[j+3]+C*P[k+3],gg=D*P[a+4]+B*P[j+4]+C*P[k+4],bb=D*P[a+5]+B*P[j+5]+C*P[k+5];
       z[q]=dep;buf[q]=0xff000000|(min(255,bb)<<16)|(min(255,gg)<<8)|min(255,rr);continue
