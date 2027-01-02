@@ -6,7 +6,7 @@ const opt=new URLSearchParams(location.search),touch=matchMedia('(pointer:coarse
 let can=$('harbour'),gl,render,usingGL,models={},mdl,m,loadNo=0,keyset=new Set(),contacts=new Map(),pad=[0,0],ready=false;
 let t=0,last=0,zoom=1,aim=1,yaw=0,tilt=0,inspect=false,heading=0,start=0,tip=0,deadline=0,near=-1,story=0,info=false,voice;
 let trip=[],mission=-1,prevX,prevY,nextBell=-99,reply=-99,letter=false,heard=false,answer=-99,dbl=0;
-const p={x:700,y:710,t:0,heading:.83,speed:0,phase:0,bell:0,wave:0,flash:0};
+const p={x:700,y:710,t:0,heading:.83,speed:0,phase:0,aim:.81,turn:0,watch:0,lookUp:0,run:0,stride:.57,detail:0,stop:1,motion:0,bell:0,wave:0,flash:0};
 const b={x:836,y:470.5,w:1672,h:941,c:1,s:0,ct:1,st:0};
 function fail(){
  $('wait').hidden=false;$('wait').innerHTML='<div>風港<span>素材載入未完成，請確認連線。</span><br><button>重新載入</button></div>';
@@ -32,24 +32,34 @@ try{
 }catch(e){console.warn('使用相容顯示',e);software()}
 function lens(dt){
  if(!m)return;
- const aspect=innerWidth/innerHeight,k=dt*10,tx=inspect?clamp(2.05/Harbor.sOf(p.y),1.68,max(1.68,min(2.72,aspect*3.6))):aim;
+ // Frame the full silhouette (including the scarf) and reserve space for
+ // the return button. The inspection pose is separate from the game state.
+ const aspect=innerWidth/innerHeight,k=dt*10,viewH=min(941,1672/aspect);
+ const avail=clamp(.872-78/innerHeight,.56,.773);
+ const fit=min(viewH*aspect/482,viewH*avail/(1.108*m.height));
+ const limit=clamp(710+1225*min(0,fit-1),440,787);
+ const viewerY=clamp(p.y,420,limit),viewerScale=Harbor.sOf(viewerY);
+ const viewerX=clamp(p.x,247*viewerScale,1672-247*viewerScale);
+ const tx=inspect?max(1,fit/viewerScale):aim;
  zoom=smooth(zoom,tx,k);
- b.c=cos(yaw);b.s=sin(yaw);b.ct=cos(tilt);b.st=sin(tilt);
- const margin=abs(yaw)*1.87+abs(tilt)*2.75;
- // Retain the complete scene on 16:9 displays. Tall displays follow the player.
- b.h=min(941,1672/aspect)/(zoom+margin);b.w=b.h*aspect;
- let shift=inspect?0:clamp(1-(zoom-1)*1.42),z=Harbor.sOf(p.y);
- let fx=p.x+shift*(836-m.home[0]),fy=p.y-m.height*z*.5;
+ const a=p.detail*p.detail*(3-2*p.detail);
+ const sx=p.x+(viewerX-p.x)*a,sy=p.y+(viewerY-p.y)*a;
+ b.subject=a>0?{...p,x:sx,y:sy}:p;
+ const pan=yaw*(1-a),elev=tilt*(1-a);
+ b.c=cos(pan);b.s=sin(pan);b.ct=cos(elev);b.st=sin(elev);
+ const margin=abs(pan)*1.87+abs(elev)*2.75;
+ b.h=viewH/(zoom+margin);b.w=b.h*aspect;
+ let shift=(1-a)*clamp(1-(zoom-1)*1.42),z=Harbor.sOf(sy);
+ let fx=sx+shift*(836-m.home[0]),fy=sy-m.height*z*(.5+.019*a)+b.h*.039*a;
  fy+=shift*(470.5-m.home[1]+m.height*.5);
- if(aspect<1.18)fx=p.x+shift*min(97,b.w*.095);
- if(inspect&&aspect<.95)fx=p.x-38*z*(sin(p.heading)<0?-1:1);
- let q=Harbor.project(fx,fy,Harbor.ground(p.y)+75,b);
+ if(aspect<1.18)fx=sx+shift*min(97,b.w*.095);
+ let q=Harbor.project(fx,fy,Harbor.ground(sy)+75,b);
  let dw=max(0,(1672-b.w)*.5),dh=max(0,(941-b.h)*.5);
- const left=b.w*.5+min(dw,1200*abs(yaw)),top=b.h*.5+min(dh,1450*abs(tilt));
+ const left=b.w*.5+min(dw,1200*abs(pan)),top=b.h*.5+min(dh,1450*abs(elev));
  b.x=clamp(q[0],left,1672-left);b.y=clamp(q[1],top,941-top);
 }
 function base(){
- [p.x,p.y]=m.home;p.heading=.81;p.speed=0;p.phase=0;
+ [p.x,p.y]=m.home;Object.assign(p,{heading:1.05,aim:1.05,speed:0,phase:0,turn:0,watch:-.416,lookUp:-.048,run:0,stride:.57,detail:0,stop:1,motion:0});
  trip=[];mission=-1;aim=zoom=1;yaw=tilt=0;near=-1;
  deadline=0;tip=0;inspect=false;setLook();clearKeys();lens(1)
 }
@@ -67,7 +77,7 @@ async function switchTo(id){
   history.replaceState(null,'',url);
   base();
   if(prev&&locationId>=0){[p.x,p.y]=m.spots[locationId];face(locationId)}
-  if(show){heading=oldHeading;p.heading=oldHeading;inspect=true;setLook()}
+  if(show){heading=1.05;p.aim=p.heading=oldHeading;inspect=true;setLook()}
   resize();ready=true;last=performance.now();tip=prev?0:t+3.6;
   $('tips').textContent=touch?'點碼頭走動　滑動移動　雙指縮放':'點地面或用 WASD 走動　 E 互動　 V 近看　 H 隱藏介面';
   $('wait').hidden=true;can.focus({preventScroll:true})
@@ -76,7 +86,7 @@ async function switchTo(id){
 function clearKeys(){keyset.clear();contacts.clear();pad=[0,0];$('pad').hidden=true}
 function allowed(x,y){return m.walk.some(r=>Harbor.inside(x,y,r))}
 function direct(a,c){
- const n=Math.ceil(hypot(a[0]-c[0],a[1]-c[1])/4);
+ const n=Math.ceil(hypot(a[0]-c[0],a[1]-c[1])/.85);
  for(let i=1;i<=n;i++)if(!allowed(a[0]+(c[0]-a[0])*i/n,a[1]+(c[1]-a[1])*i/n))return false;
  return true
 }
@@ -87,8 +97,9 @@ function path(x,y,who=-1){
   if(d<best){best=d;dest=here;if(d<8)break}
   for(const [dx,dy] of [[-10,0],[10,0],[0,-10],[0,10],[10,10],[-10,-10],[-10,10],[10,-10]]){
    let u=here[0]+dx,v=here[1]+dy,h=Math.round(u)*1024+Math.round(v);
-   if(vis.has(h))continue;vis.add(h);
-   if(allowed(u,v))q.push([u,v,here])
+   if(vis.has(h))continue;
+   if(!allowed(u,v)){vis.add(h);continue}
+   if(direct(here,[u,v])){vis.add(h);q.push([u,v,here])}
   }
  }
  if(best>78)return;
@@ -108,7 +119,7 @@ function where(x,y){
  }return [u,v]
 }
 function tap(x,y){
- if(inspect){p.heading+=.79;return}
+ if(inspect){p.aim+=PI*.25;return}
  let [u,v]=where(x,y);
  if(!$('help').hidden){$('help').hidden=true;return}
  let id=m.spots.findIndex(([x,y,l,top,r,bot])=>u>=l&&u<=r&&v>=top&&v<=bot);
@@ -155,57 +166,102 @@ function action(){
   heard=true;ring(.16,true,2);say('風口',story>=2?'第五聲穿過石縫。這一次，你聽出了母親的節拍。':'海風鑽過石縫。帽子上的鈴，竟然朝著山上響了。')
  }
 }
-function face(id){p.heading=[.84,-.21,-.91,-.23][id]}
+function face(id){p.aim=(m.ink?[1.26,.113,-.659,-.38]:[1.17,-.318,-.79,-.26])[id]}
 function setLook(){
  $('inspect').setAttribute('aria-pressed',String(inspect));$('leave').hidden=!inspect;
  $('help').hidden=true;trip=[];mission=-1;deadline=0;tip=0
 }
 function look(){
- if(inspect){p.heading=heading;inspect=false}
- else {heading=p.heading;inspect=true;p.heading=2.55}
+ if(inspect){p.aim=heading;inspect=false}
+ else {heading=p.heading;inspect=true;p.aim=p.heading+atan2(sin(2.74-p.heading),cos(2.74-p.heading))}
  setLook()
 }
 function move(dt){
  const press=(...keys)=>keys.some(c=>keyset.has(c))?1:0;
  const spin=press('KeyF')-press('KeyQ');
  let dx=press('KeyD','ArrowRight')-press('KeyA','ArrowLeft')+pad[0],dy=press('KeyS','ArrowDown')-press('KeyW','ArrowUp')+pad[1];
- let length=hypot(dx,dy),oldX=p.x,oldY=p.y,ang=p.heading;
+ let length=hypot(dx,dy),oldX=p.x,oldY=p.y;
+ const sy=sin(.454),worldScale=Harbor.sOf(p.y);
+ const meters=m.height/(m.ink?2.29:2.045)*(m.ink?1.18:1.04);
+ const sprint=press('ShiftLeft','ShiftRight');
+ let active=false;
+ p.detail=smooth(p.detail,inspect?1:0,dt*10);
  if(inspect){
-  p.heading+=dt*(spin+dx)*1.96
+  p.aim-=dt*(spin+dx)*2.13;
  }else{
   yaw=clamp(yaw+dt*spin*.077,-.032,.032);
-  if(length>.05){trip=[];mission=-1;dx/=max(1,length);dy=.555*dy/max(1,length)}
-  else if(trip.length){
-   const [x,y]=trip[0];dx=x-p.x;dy=y-p.y;let d=max(.001,hypot(dx,dy/.555));
+  if(length>.05){
+   trip=[];mission=-1;dx/=length;dy=sy*dy/length
+  }else if(trip.length){
+   const [x,y]=trip[0];dx=x-p.x;dy=y-p.y;let d=max(.001,hypot(dx,dy/sy));
    dx/=d;dy/=d;length=d
   }
   if(length>.05||trip.length){
-   const stride=dt*(press('ShiftLeft','ShiftRight')?436:280)*Harbor.sOf(p.y);
+   let desired=atan2(dx,-dy/sy);
+   let error=atan2(sin(desired-p.heading),cos(desired-p.heading));
+   // Pivot before setting off on a sharp reversal. Only metres actually
+   // covered on the quay advance the animation, including wall slides.
+   const pivot=.105+.895*clamp((2.17-abs(error))/1.68);
+   const strength=trip.length?1:clamp(length*1.4,.29,1);
+   p.motion=smooth(p.motion,(sprint?2.64:1.336)*strength,dt*12.6);
+   const stride=dt*p.motion*meters*worldScale*pivot;
    let jump=trip.length?min(length,stride):stride;
-   let n=Math.ceil(jump/4);
+   const n=max(1,Math.ceil(jump/3));
    for(let u=0;u<n;u++){
     const x=p.x+dx*jump/n,y=p.y+dy*jump/n;
     if(allowed(x,y)){p.x=x;p.y=y}
     else if(allowed(x,p.y))p.x=x;
     else if(allowed(p.x,y))p.y=y
    }
-   let distance=hypot(p.x-oldX,(p.y-oldY)/.555);
-   if(distance>.02)ang=atan2(dx,-dy/.555);
-   let delta=ang-p.heading;
-   p.heading+=atan2(sin(delta),cos(delta))*(1-exp(-24*dt));
-   if(trip.length&&(length<=stride+.07||distance<.001)){
+   const rx=p.x-oldX,rz=(oldY-p.y)/sy,distance=hypot(rx,rz);
+   if(distance>.002){
+    active=true;tip=0;deadline=0;
+    p.aim=atan2(rx,rz);
+    p.run=smooth(p.run,sprint,dt*9);
+    p.stride=.57+.241*p.run;
+    const travel=distance/(meters*worldScale);
+    p.phase=(p.phase+PI*travel/p.stride)%(2*PI);
+    p.speed=smooth(p.speed,clamp(travel/(dt*.83)),dt*17);
+    p.stop=0
+   }else p.aim=desired;
+   if(trip.length&&(length<=stride+.0001||distance<.00001)){
     trip.shift();if(!trip.length&&mission>=0){face(mission);mission=-1}
    }
-   if(distance>.02){tip=0;p.phase+=distance*PI/(77*Harbor.sOf(p.y));deadline=0}
   }
  }
- let speed=hypot(p.x-oldX,(p.y-oldY)/.555)/max(.001,dt)/Harbor.sOf(p.y);
- p.speed=smooth(p.speed,clamp(speed/258,0,1.18),dt*(speed>1?16:20));
+ if(!active){
+  if(p.stop===0){p.lastSpeed=p.speed;p.lastRun=p.run}
+  p.stop=min(1,p.stop+dt/.316);
+  const ease=1-p.stop*p.stop*(3-2*p.stop);
+  p.speed=(p.lastSpeed||0)*ease;p.run=(p.lastRun||0)*ease;
+  p.motion=0
+ }
+ const delta=atan2(sin(p.aim-p.heading),cos(p.aim-p.heading));
+ // Smooth over the seam from -pi to pi. In the model viewer the camera can
+ // orbit all the way around without forcing the gaze to chase the pointer.
+ const turn=inspect?p.aim-p.heading:delta;
+ const change=clamp(turn*(1-exp(-(inspect?17:12)*dt)),-dt*(inspect?20:9.54),dt*(inspect?20:9.54));
+ p.heading+=change;
+ p.turn=smooth(p.turn,inspect?0:clamp(change/(dt*9.54),-1,1),dt*11);
  let best=1;near=-1;
  for(let i=0;i<m.spots.length;i++){
   let [x,y]=m.spots[i],d=hypot(p.x-x,(p.y-y)*1.17)/[144,133,115,91][i];
   if(d<best){near=i;best=d}
  }
+ // Look at the actual point of interest rather than the foot of its hitbox.
+ let homeLook=near<0&&!inspect&&hypot(p.x-m.home[0],p.y-m.home[1])<23&&cos(p.heading-1.05)>.96;
+ let glance=homeLook?-.416:0,pitch=homeLook?-.048:0;
+ if(!inspect&&near>=0&&p.speed<.5){
+  const spot=m.spots[near],x=(spot[2]+spot[4])*.5,y=spot[1];
+  const bearing=atan2(x-p.x,(p.y-y)/sy+94);
+  const off=atan2(sin(p.heading-bearing),cos(p.heading-bearing));
+  if(abs(off)<1.71){
+   const weight=1-p.speed*2;
+   glance=clamp(off,-.465,.465)*weight;
+   pitch=[-.065,-.158,.118,.055][near]*weight
+  }
+ }
+ p.watch=smooth(p.watch,glance,dt*6.5);p.lookUp=smooth(p.lookUp,pitch,dt*6.5);
  let show=!inspect&&near>=0&&deadline<=t&&!trip.length&&!info;
  $('act').hidden=!show;
  if(show&&$('act').dataset.spot!==String(near)){
@@ -226,7 +282,7 @@ function frame(now){
   if(hits>=j){p.bell+=.057*sin(10*(hits-j))*exp(-1.65*(hits-j));p.flash=max(p.flash,1-2*(hits-j))}
  }
  p.wave=clamp(1.64-(t-answer)*.63)*Number(t>=answer);
- try{render(mdl,p,b)}catch(e){if(usingGL)software();else{ready=false;console.error(e);fail()}}
+ try{render(mdl,b.subject||p,b)}catch(e){if(usingGL)software();else{ready=false;console.error(e);fail()}}
 }
 function hide(){document.body.classList.toggle('clear');$('help').hidden=true;tip=0}
 function help(){$('help').hidden=!$('help').hidden;tip=0}
@@ -270,7 +326,7 @@ addEventListener('pointermove',e=>{
   let [i,j]=contacts.values();if(!inspect)aim=clamp(dbl*hypot(i.x-j.x,i.y-j.y),1,2.34);return
  }
  if(a.multi||!a.moved)return;
- if(inspect){p.heading+=dx*.016;return}
+ if(inspect){p.aim-=dx*.012;return}
  if(a.turn){yaw=clamp(yaw+dx*.000225,-.032,.032);tilt=clamp(tilt+dy*.00018,-.019,.019);return}
  let k=max(35,hypot(u,v));pad=[u/k,v/k];const d=$('pad');d.hidden=false;d.style.left=a.x0+'px';d.style.top=a.y0+'px';d.firstElementChild.style.transform='translate('+pad[0]*33+'px,'+pad[1]*33+'px)'
 });
@@ -281,4 +337,3 @@ addEventListener('pointerup',e=>{
 addEventListener('pointercancel',clearKeys);
 requestAnimationFrame(frame);switchTo(opt.get('art')==='A'?'A':'C')
 })();
-
