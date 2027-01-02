@@ -54,28 +54,105 @@ function create(bytes){
   const part={name,pos,normal,colors,tri,j,w,uv,offset:count};
   batches.push(part);count+=n;return part
  }
+ // Sculpt in head coordinates, then carry the same deformation through every
+ // shape key. The lid, iris and face seam must meet even during a blink.
+ function portrait(src,doll){
+  const out=src.slice();
+  for(let i=0;i<src.length;i+=3){
+   let x=1000*src[i],h=1000*src[i+1]-1781,z=1000*src[i+2],q=abs(x),side=x<0?-1:1;
+   const front=fade(56,113,z),lower=fade(-17,-103,h);
+   const eye=fade(0,14,q)*fade(79,58,q)*fade(31,8,h)*fade(-43,-25,h)*front;
+   const jaw=fade(-18,-63,h)*fade(-125,-68,h);
+   const tip=exp(-((x/12)**2+((h+43)/10.8)**2))*front;
+   const lips=fade(-47,-66,h)*fade(-104,-83,h)*fade(57,29,q)*front;
+   const a=(q-36)/22;
+   let dx=(doll?7.1:2.3)*-a*eye+(doll?1:-.5)*eye;
+   let dh=eye*((h+11)*(doll?.171:.004)-a*(doll?2.1:.67));
+   dx-=(doll?.311:.164)*q*lips;
+   dh+=lips*(doll?1:.6)+tip*1.25;
+   let dz=-(doll?6.6:4.2)*tip+front*(1.85*fade(-45,-67,h)-12*fade(-78,-118,h))-.65*lips+.42*eye;
+   dx+=q*jaw*(doll?.015:-.063);
+   dh+=lower*(doll?12:3.7);
+   out[i]=side*(q+dx)*.001;out[i+1]=(1781+h+dh)*.001;out[i+2]=(z+dz)*.001
+  }
+  return out
+ }
+ // Bake the tint into the two distinct face meshes once. Recalculate
+ // normals from the new cheek and nose contours, not the old head.
+ function complexion(part,rest,doll){
+  const mesh=new T.BufferGeometry();
+  mesh.setAttribute('position',new T.BufferAttribute(rest,3));
+  mesh.setIndex(new T.BufferAttribute(part.tri,1));mesh.computeVertexNormals();
+  const rgb=part.colors.slice();
+  for(let i=0;i<rgb.length;i+=3){
+   const x=rest[i],y=rest[i+1],z=rest[i+2];
+   let r=rgb[i],g=rgb[i+1],b0=rgb[i+2];
+   const blush=exp(-(((abs(x)-.048)/.021)**2+((y-1.747)/.015)**2));
+   const lip=fade(.043,.018,abs(x))*fade(.014,.005,abs(y-(doll?1.721:1.711)))*fade(.075,.12,z);
+   const soft=.685-.33*lip;
+   r=mix(r,.983,soft);g=mix(g,.602,soft);b0=mix(b0,.407,soft);
+   g*=1-(doll?.21:.146)*blush;b0*=1-.132*blush;
+   const chin=fade(1.713,1.656,y);
+   const bridge=exp(-((x/.01)**2+((y-(doll?1.742:1.738))/.011)**2));
+   const underNose=exp(-((x/.0093)**2+((y-(doll?1.734:1.73))/.004)**2));
+   r*=1.033-.082*underNose;g*=.983-.043*chin-.102*bridge-.22*underNose;b0*=.931-.057*chin-.096*bridge-.19*underNose;
+   const crease=fade(.029,.011,abs(x))*exp(-(((y-(doll?1.717:1.711))/.0045)**2))*fade(.07,.105,z);
+   g*=1-.21*crease;b0*=1-.18*crease;
+
+   const socket=exp(-(((abs(x)-.038)/.025)**2+((y-1.781)/.012)**2))*fade(.06,.105,z);
+   const hairShade=fade(1.776,1.838,y);
+   const cheekLight=exp(-(((abs(x)-.046)/.023)**2+((y-1.753)/.008)**2));
+   rgb[i]=r*(1-.16*socket-.12*hairShade+.057*cheekLight);
+   rgb[i+1]=g*(1-.29*socket-.22*hairShade+.04*cheekLight);
+   rgb[i+2]=b0*(1-.27*socket-.19*hairShade+.043*cheekLight)
+  }
+  const normals=mesh.attributes.normal.array;
+  for(let i=0;i<normals.length;i++)normals[i]=mix(part.normal[i],normals[i],.232);
+  return {rgb,normals}
+ }
+ function shapeSet(part,s,mesh,doll){
+  const basis=part.pos,rest=portrait(basis,doll),deltas=[];
+  const skin=part.name==='Face'?complexion(part,rest,doll):null;
+  s.targets.forEach((a,i)=>{
+   const key=mesh.extras.targetNames[i];
+   if(!/^(Blink|LidRaise|BrowInnerUp|BrowOuterUp|BrowKnit|BrowDown|CheekLift|Smile|LipsPart|LookUp|LookDown|LidTighten|JawOpen|Dimple|LipPress|Frown|MouthLeft|MouthRound)/.test(key))return;
+   const off=attribute(a.POSITION).array,indices=[],vals=[];
+   const moved=portrait(basis.map((v,k)=>v+off[k]),doll);
+   for(let k=0;k<off.length;k++)if(abs(moved[k]-rest[k])>1e-8){indices.push(k);vals.push(moved[k]-rest[k])}
+   deltas.push([key,new Uint32Array(indices),new Float32Array(vals)])
+  });
+  return function(weights){
+   const v=part.pos;v.set(rest);
+   if(skin){part.albedo.set(skin.rgb);part.normal.set(skin.normals)}
+   for(const [key,ii,a] of deltas){
+    const f=weights[key];if(!(abs(f)>.0005))continue;
+    for(let k=0;k<a.length;k++)v[ii[k]]+=a[k]*f
+   }
+  }
+ }
  for(const node of file.nodes)if(node.mesh!=null){
   const mesh=file.meshes[node.mesh];
   for(const s of mesh.primitives){
    const get=k=>attribute(s.attributes[k]).array;
    const name=file.materials[s.material].name;
    const part=add(name,get('POSITION'),get('NORMAL'),get('COLOR_0'),attribute(s.indices).array,get('JOINTS_0'),get('WEIGHTS_0'),get('TEXCOORD_0'));
-   if(!s.targets)continue;
-   const rest=part.pos.slice(),deltas=[];
-   s.targets.forEach((a,i)=>{
-    const key=mesh.extras.targetNames[i];
-    if(!/^(Blink|LidRaise|BrowInnerUp|BrowOuterUp|CheekLift|Smile|LipsPart|LookUp|LookDown|LidTighten|JawOpen|Dimple)/.test(key))return;
-    const off=attribute(a.POSITION).array,indices=[],vals=[];
-    for(let k=0;k<off.length;k++)if(abs(off[k])>1e-8){indices.push(k);vals.push(off[k])}
-    deltas.push([key,new Uint32Array(indices),new Float32Array(vals)])
-   });
-   morphs.push(weights=>{
-    const v=part.pos;v.set(rest);
-    for(const [key,ii,a] of deltas){
-     const f=weights[key];if(!(f>.0005))continue;
-     for(let k=0;k<a.length;k++)v[ii[k]]+=a[k]*f
+   // Tailor the shoulder line and round off the cap of the sleeve.
+   if(!s.targets){
+    const v=part.pos;
+    for(let i=0;i<v.length;i+=3){
+     const x=v[i],y=v[i+1],z=v[i+2];
+     const shoulder=fade(.116,.272,abs(x))*fade(1.262,1.443,y)*fade(1.63,1.54,y)*fade(.228,.113,abs(z));
+     v[i]-=.046*x*shoulder;
+     v[i+1]-=.019*shoulder;
+     if(y>.73&&y<1.541&&z<-.17&&abs(x)<.47){
+      const lift=fade(-.173,-.34,z)*fade(1.54,1.182,y);
+      v[i]+=.064*lift
+     }
     }
-   })
+    continue
+   }
+   const A=shapeSet(part,s,mesh,false),C=shapeSet(part,s,mesh,true);
+   morphs.push((weights,doll)=>(doll?C:A)(weights))
   }
  }
  // A bent, stitched wool hat tailored to the Blender hair volume. Sections
@@ -168,6 +245,46 @@ function create(bytes){
  }
  const out={idx,v:new Float32Array(count*6),support:[[0,0,0],[0,0,0]],shadow:new Float32Array(count*3),
     joints:links,triangleCount:idx.length/3,pose};
+ // Build a separate small-screen index buffer for the harbour camera.
+ // Seam vertices that control the eyes and mouth are never welded into
+ // the cheeks. Keep the full authored topology in the portrait viewer.
+ function makeTravelMesh(){
+  let total=0;const tri=[],draw=[];
+  for(const src of batches){
+   const {name,pos,tri:faces}=src;
+   if(name==='Strand')continue;
+   const cell={Ink:.0026,Face:.0068,Iris:.0022,Lips:.0021,Hair:.0154,
+     Skin:.008,Silk:.013,Bronze:.0085,Felt:.021,Indigo:.015,Linen:.015,Wool:.015,Leather:.012,Gem:.008}[name]||.005;
+   const lut=new Map(),entries=[],indices=new Uint32Array(pos.length/3);
+   for(let i=0;i<pos.length;i+=3){
+    const x=pos[i],y=pos[i+1],z=pos[i+2];
+    const lip=name==='Face'&&z>.086&&abs(x)<.034&&abs(y-1.709)<.006;
+    const eye=name==='Face'&&z>.074&&abs(x)<.062&&abs(y-1.771)<.014;
+    const d=lip?.0015:eye?.0028:cell;
+    let key=Math.round(x/d)+4096*Math.round(y/d)+16777216*Math.round(z/d);
+    // Preserve rings of the crown and trim, which have different dyes on
+    // adjacent courses. Reduce around their circumference, never across.
+    if(name==='Felt')key=Math.floor(i/6);
+    else if(name==='Silk'&&pos.length>30000)key=Math.floor(i/3);
+    else if(name==='Indigo'||name==='Linen'||name==='Leather')key=key*64+Math.round(src.albedo[i]*35);
+    let j=lut.get(key);
+    if(j==null){
+     j=total+entries.length;lut.set(key,j);entries.push(i)
+    }
+    indices[i/3]=j
+   }
+   for(let i=0;i<faces.length;i+=3){
+    const x=indices[faces[i]],y=indices[faces[i+1]],z=indices[faces[i+2]];
+    if(x!==y&&x!==z&&y!==z)tri.push(x,y,z)
+   }
+   draw.push({...src,offset:total,samples:Uint32Array.from(entries)});
+   total+=entries.length
+  }
+  return {v:new Float32Array(6*total),shadow:new Float32Array(3*total),
+    idx:Uint32Array.from(tri),draw,support:out.support}
+ }
+ const travel=makeTravelMesh();
+ out.travelTriangles=travel.idx.length/3;
  const weights=Object.create(null),foot=new T.Vector3();
  // A full cycle of the gait has two planted intervals. Solve the ankle
  // against the ground, then use both segment lengths to solve the knee.
@@ -180,87 +297,117 @@ function create(bytes){
   const f=stopping?fade(first?0:.428,first?.523:1,state.stop):0;
   const reach=stopping?state.lastSpeed*(1-f):walk;
   const motion=stopping?state.lastRun:run;
-  const stance=.565-.177*motion,travel=2*stride;
+  const stance=.59-.208*motion,travel=2*stride;
   const swing=sat((u-stance)/(1-stance)),start=stance*stride;
   // The planted sole moves back exactly the distance the root advances.
   const mid=fade(0,1,swing);
   const lead=start-travel*u+travel*mid;
-  const rise=(.104+.097*motion)*sin(PI*swing)**2*(1+.29*cos(PI*swing))*reach+(stopping?.043*sin(PI*f)*state.lastSpeed:0);
-  let toeOff=fade(stance-.18,stance+.073,u)*(1-fade(.2,.91,swing));
+  const rise=(.075+.117*motion)*sin(PI*swing)**2*(1+.23*cos(PI*swing))*reach+(stopping?.034*sin(PI*f)*state.lastSpeed:0);
+  let toeOff=fade(stance-.195,stance+.064,u)*(1-fade(.17,.81,swing));
   let heel=(1-fade(0,.116,u))+fade(.66,1,swing);
-  const pitch=reach*((.42+.28*motion)*toeOff-.142*heel);
+  const pitch=reach*((.48+.273*motion)*toeOff-.102*heel);
   const pivot=pitch>0?.137:-.078;
-  const ankleHeight=.104*cos(pitch)+pivot*sin(pitch)+rise;
-  const forward=reach*lead-(1-reach)*side*.062+.104*sin(pitch)+pivot*(1-cos(pitch))+.088*side*sin(cross);
-  const h=hip-ankleHeight;
-  const A=.4471,B=.4262,len=sat(hypot(h,forward),.35,A+B-.00018);
+  const ankleHeight=.1068*cos(pitch)+pivot*sin(pitch)+rise;
+  const forward=reach*lead-(1-reach)*side*.079+.104*sin(pitch)+pivot*(1-cos(pitch))+.088*side*sin(cross);
+  // The stance leg stays under the weight of the trunk. Offset the leg
+  // from the moving pelvis so a planted boot doesn't sway sideways.
+  const lateral=links.Hips.position.x;
+  const roll=links.Hips.rotation.z,offset=side*(.014+.037*walk)+lateral;
+  const h=hip-ankleHeight+side*.088*sin(roll);
+  const abd=-atan2(offset,h)-roll;
+  const A=.4471,B=.4262,len=sat(hypot(h,forward,offset),.35,A+B-.00018);
   const bend=acos(sat((len*len-A*A-B*B)/(2*A*B),-1,1));
   const flex=-atan2(forward,h)-atan2(B*sin(bend),A+B*cos(bend));
-  leg.rotation.set(flex+.0224,-cross*.91,-side*.009*walk+.018*sin(u*TAU)*walk*side,'YXZ');
+  leg.rotation.set(flex+.0224,-cross*.98,abd,'YZX');
   knee.rotation.x=bend-.0482;
   ankle.rotation.x=pitch-flex-bend+.0258;
-  ankle.rotation.y=side*(.087-.05*walk);
+  ankle.rotation.y=side*(.139-.103*walk);ankle.rotation.z=-abd-roll;
   toe.rotation.x=-pitch*(pitch>0?.8:.25);
   const arm=links['Arm'+suffix],elbow=links['Elbow'+suffix],hand=links['Hand'+suffix];
-  const swingArm=cos(TAU*(u-.029));
-  arm.rotation.set(.061+walk*((.304+.19*run)*swingArm+.12*run),-side*.09,side*(.018+walk*.041)+.025*turn);
-  elbow.rotation.x=-.204-.063*side-walk*(.131+.54*run+.109*max(0,-swingArm));
-  hand.rotation.y=side*.088;hand.rotation.z=-side*(.064+.047*walk);
-  for(let i=0;i<4;i++)links['Digit'+i+suffix].rotation.z=-side*(.148+.049*i+.22*walk);
+  // Clavicle, upper arm, forearm and fingers overlap in time. The
+  // elbows lead on the backswing, wrists follow on the return.
+  const phi=TAU*u,rest=1-walk,breath=sin(2.24*state.t+.66*side);
+  const armSwing=cos(phi-.06),foreSwing=cos(phi-.43);
+  const clav=links['Clavicle'+suffix];
+  const wave=side>0?(state.greeting||0)*rest:0;
+  const greet=wave*sin(state.t*11.7),bendWrist=sin(phi-.86)*walk;
+  clav.rotation.set(.015*breath,side*(.022+.066*armSwing*walk+.065*wave),
+   side*(-.112+.012*breath+.048*sin(phi-.34)*walk+.148*wave));
+  const pull=walk*(.336+.218*run);
+  arm.rotation.set(.193+.028*breath*rest+.047*side*rest+pull*armSwing-1.304*wave,
+   side*(-.115-.071*foreSwing*walk-.11*wave),side*(.127+.066*walk+.015*side-.02*breath*rest+.31*wave)+.048*turn,'ZXY');
+  elbow.rotation.set(-.314+rest*(.098*side-.045*breath)-walk*(.133+.435*run+.127*max(0,-foreSwing))+.102*foreSwing*walk-1.355*wave,
+   side*(.101+.033*armSwing*walk+.268*wave),-side*(.075+.071*max(0,-foreSwing)*walk)+.136*greet,'YXZ');
+  hand.rotation.set(.076+.078*bendWrist-.357*wave,side*(.161+.052*breath-1.413*wave),-side*(.056+.034*walk)+.296*greet);
+  for(let i=0;i<4;i++)links['Digit'+i+suffix].rotation.z=-side*(.097+.058*(3-i)+.074*walk+.136*run-.191*wave);
   return (1-fade(.009,.081,rise))*(1-.12*abs(pitch))
  }
  function pose(p,m,cam,scale){
   const t=p.t,doll=m.ink,inspect=p.detail||0,phase=p.phase,u=phase/TAU-Math.floor(phase/TAU);
   const walk=sat(p.speed),run=sat(p.run||0),turn=p.turn||0;
   const head=links.Head,neck=links.Neck,hip=links.Hips;
-  const factor=doll?1.775:1.335;
+  const factor=doll?1.91:1.403;
   const yaw=PI-p.heading;
   parent.rotation.y=yaw;
-  parent.scale.set(doll?1.285:1.07,1,doll?1.18:1.04);
-  head.scale.set(factor*(doll?.957:1),factor,factor);head.position.y=doll?.161:.124;
+  parent.scale.set(doll?1.175:1.018,1,doll?1.135:1.015);
+  head.scale.set(factor*(doll?.967:1),factor*(doll?.983:1),factor);head.position.y=doll?.122:.115;
   const chest=links.Chest,breath=sin(t*2.24);
   const gait=cos(phase-.13)*walk,lift=sin(phase*2-.52);
   const shift=sin(phase+.18)*walk;
-  const cross=-.078*gait+(1-walk)*.049;
+  const cross=-.101*gait+(1-walk)*.084;
   const settling=p.stop>0&&p.stop<1;
-  const support=settling?p.lastSpeed*(1-fade(.55,.99,p.stop)):walk;
-  const pelvis=.969+support*(-.036-(.026+run*.012)*cos(2*phase-.23)+.015*run)+.002*breath*(1-walk);
-  hip.position.set(-shift*.026+(1-walk)*.024,pelvis,-.006);
-  hip.rotation.y=cross;
-  const lead=(wrap(p.aim-p.heading)||0)*(1-inspect);
+  const support=settling?p.lastSpeed*(1-fade(.45,.99,p.stop)):walk;
+  const pelvis=.963+support*(-.039-(.024+run*.017)*cos(2*phase-.48)+.011*run)+.002*breath*(1-walk);
+  const settle=(1-walk)*(.038+.006*sin(.91*t));
+  const sway=(.036-.012*run)*shift;
+  hip.position.set(sway+settle,pelvis,-.006);
+  hip.rotation.set(0,cross,.042*shift+.032*(1-walk),'YXZ');
+  const lead=(p.gazeLead??(wrap(p.aim-p.heading)||0))*(1-inspect);
   const watch=p.watch||0,lookUp=p.lookUp||0;
   const scanning=(1-walk)*(1-inspect)*fade(.45,1.5,t%9.1)*(1-fade(2.4,3.32,t%9.1));
-  const focus=sat(-lead*.75+watch+scanning*.162,-.63,.63);
+  const focus=sat(-lead*.69+watch+scanning*.135+.094*inspect*sin(.83*t),-.603,.603);
   const listen=p.flash||0;
-  const lean=.047*walk+.109*run;
-  links.Spine.rotation.set(lean*.57,-cross*.8,.027*shift+.042*turn);
-  chest.rotation.set(.01*breath+lean*.43,-cross*1.28+.18*focus,.019*shift-.024*turn);
+  const lean=.022+.037*walk+.163*run;
+  links.Spine.rotation.set(lean*.64,-cross*.89,-.083*shift-.086*(1-walk)+.048*turn);
+  chest.rotation.set(.008*breath+lean*.36,-cross*1.14+.18*focus-.066*(p.greeting||0),.014*shift+.031*(1-walk)+.012*turn);
   // The neck follows the gaze first. Counter-rotate the thorax, keep
   // a quiet horizon in the walk cycle, and let the eyes precede a turn.
-  const nod=sin(t*1.52)*.017+lift*walk*.015;
-  neck.rotation.set(-lean*.59-.03+.42*lookUp,.36*focus-.5*chest.rotation.y,-.021*shift);
-  head.rotation.set(nod-lean*.38-.036+.61*lookUp-.102*listen-.056*inspect,.49*focus-.37*chest.rotation.y-.013*gait+.04*sin(t*1.32)*(1-walk),.016*sin(t*1.017)-.027*shift-.041*turn,'YXZ');
+  const nod=sin(t*1.52)*.012+lift*walk*.013+.018*sin(t*.83)*(1-walk)+.061*(p.greeting||0)*sin(5.1*t);
+  neck.rotation.set(-lean*.59-.03+.42*lookUp,.36*focus-.5*chest.rotation.y,.017*shift+.012*(1-walk));
+  head.rotation.set(nod-lean*.38-.016+.61*lookUp-.102*listen-.014*inspect,.49*focus-.37*chest.rotation.y-.013*gait+.04*sin(t*1.32)*(1-walk),.016*sin(t*1.017)-.027*shift-.041*turn,'YXZ');
   const blink=1-fade(.038,.119,min(...[2.41,6.33,6.7,11.42,15.73].map(k=>abs(t%17.07-k))));
-  const smile=.22+.38*(p.wave||0)+.22*inspect+.068*sin(t*1.45);
+  const quiet=1-walk,notice=sat(abs(focus)*1.35+listen*.72),joy=p.wave||0;
+  const smile=(doll?.125:.048)+(doll?.52:.39)*joy+.048*sin(t*1.1)*quiet-.05*run;
+  const thinking=quiet*fade(2.1,2.8,t%11)*(1-fade(4.2,5.1,t%11));
   for(let s of ['.R','.L']){
-   weights['Blink'+s]=blink;weights['Smile'+s]=smile;
-   weights['LidRaise'+s]=.096+.36*listen;weights['LidTighten'+s]=.23*run;
-   weights['BrowInnerUp'+s]=.18+.23*listen;
-   weights['BrowOuterUp'+s]=(s==='.R'?.15:.051)+.23*listen;weights['CheekLift'+s]=smile*.78;
-   weights['Dimple'+s]=smile*.4;weights['LookUp'+s]=max(0,-lookUp)*.61;
-   weights['LookDown'+s]=max(0,lookUp)*.83
+   const left=s==='.L',open=1-blink;
+   weights['Blink'+s]=blink;
+   weights['Smile'+s]=smile*(left?.92:1.05);
+   weights['LidRaise'+s]=(.19*notice+.084*thinking)*open;
+   weights['LidTighten'+s]=((doll?.005:.093)+.153*run+.251*joy+.13*thinking)*open;
+   weights['BrowInnerUp'+s]=(doll?.18:.08)+.19*notice+.18*thinking;
+   weights['BrowOuterUp'+s]=.027+(left?.198:.106)*notice+.036*sin(1.1*t);
+   weights['BrowKnit'+s]=.18*thinking+.16*run;
+   weights['BrowDown'+s]=.145*run;
+   weights['CheekLift'+s]=max(0,smile)*.64;
+   weights['Frown'+s]=.105*thinking;
+   weights['Dimple'+s]=max(0,smile)*.37;weights['LookUp'+s]=max(0,-lookUp)*.61*open;
+   weights['LookDown'+s]=max(0,lookUp)*.83*open
   }
-  weights.LipsPart=.023+.16*run+.17*listen;weights.JawOpen=.074*listen;
-  for(let morph of morphs)morph(weights);
+  weights.LipsPart=.104+.153*run+.17*listen+.116*joy;
+  weights.MouthRound=.064*listen;weights.LipPress=.112*thinking;
+  weights.JawOpen=.067*listen+.045*joy;weights.MouthLeft=.045*thinking;
+  for(let morph of morphs)morph(weights,doll);
   links.Fringe.rotation.x=.016*sin(t*2)+.019*gait;
   links.Chime.rotation.set(.08*sin(t*2.5)+.19*gait,0,.105*cos(t*3.4)+.106*turn);
-  links.Satchel.rotation.x=.03*breath+.068*walk*lift;
+  links.Satchel.position.z=-.121-.029*walk;
+  links.Satchel.rotation.set(.015*breath+.089*walk*(lift+.58),.052*gait,-.038*shift);
   for(let i=0;i<5;i++){
    const mantle=links['Mantle'+i];
-   mantle.rotation.set(.035*sin(t*2.17-i*.72)+.047*walk+.046*run,.028*cos(t*2.11-i*.8)-.055*turn,.015*sin(t*2.9-i*.39));
+   mantle.rotation.set(.039*sin(t*2.17-i*.72)+.058*walk+.048*run+.023*sin(2*phase-i*.77)*walk,.04*cos(t*2.11-i*.8)-.074*turn+.029*shift,.032*sin(t*2.9-i*.39));
    for(let j=0;j<2;j++){
     const tail=links['Wind'+j+'_'+i];
-    tail.rotation.set(.065*sin(t*3.33-i*1.07+j*.41)+.025*walk,.061*cos(t*2.59-i*.81+j*.29)-.079*turn,.025*sin(t*3.4-i*.91))
+    tail.rotation.set(.071*sin(t*3.33-i*1.07+j*.41)+.024*walk-.021*(1-walk)+.019*walk*cos(phase-i*.76),.066*cos(t*2.59-i*.81+j*.29)+.083*walk-.094*turn,.023*sin(t*3.4-i*.91))
    }
   }
   let stride=p.stride||.609;
@@ -274,19 +421,24 @@ function create(bytes){
    foot.set(0,-.097,a.rotation.x>.1?.138:.035).applyMatrix4(a.matrixWorld);
    out.support[n][0]=foot.x*size;out.support[n][1]=sy*foot.z*size
   }
-  skin(bones.boneMatrices,p,size,sy,cy,focus,doll,inspect,cam);
+  const target=inspect<.08&&(cam.h>605||cam.w>970)?travel:out;
+  skin(bones.boneMatrices,p,size,sy,cy,focus,doll,inspect,target);
+  return target;
  }
 
- function skin(M,p,size,sy,cy,focus,doll,inspect,cam){
-  const P=out.v,S=out.shadow;
+ function skin(M,p,size,sy,cy,focus,doll,inspect,target){
+  const P=target.v,S=target.shadow;
   const lightX=doll?.62:.692,lightY=doll?.765:.665,lightZ=doll?.117:-.234;
   const Y=p.y,dep=1.73*(Y-710);
-  const eyeX=focus*5+.29*sin(2*p.t),eyeY=-(p.lookUp||0)*6+.27*sin(1.55*p.t);
-  for(const part of batches){
+  const saccade=fade(.4,.55,p.t%6.73)*(1-fade(1.66,1.82,p.t%6.73));
+  const eyeX=focus*6.7+(saccade*2.88-.85)*(1-p.speed),eyeY=-(p.lookUp||0)*8+.42*sin(1.55*p.t)-.54*saccade;
+  for(const part of target.draw||batches){
    const {name,pos:A,normal:N,slots:J,w:W,albedo:C,uv:U}=part;
    const face=name==='Face',eyes=name==='Iris',metal=name==='Bronze',hair=name==='Hair'||name==='Strand';
    const ink=name==='Ink'||name==='Lips',wool=name==='Felt'||name==='Indigo';
-   for(let i=0,j=0,k=6*part.offset,l=3*part.offset;i<A.length;i+=3,j+=4,k+=6,l+=3){
+   const samples=part.samples,n=samples?samples.length:A.length/3;
+   for(let vtx=0,k=6*part.offset,l=3*part.offset;vtx<n;vtx++,k+=6,l+=3){
+    const i=samples?samples[vtx]:vtx*3,j=i/3*4;
     const x=A[i],y=A[i+1],z=A[i+2],a=N[i],b=N[i+1],c=N[i+2];
     let X=0,H=0,Z=0,nx=0,ny=0,nz=0;
     for(let n=j;n<j+4;n++){
@@ -313,24 +465,34 @@ function create(bytes){
     }
     let glow=0;
     if(eyes){
+     // In a miniature the dark iris fills the opening. In the painted
+     // character the upper eyelid casts a soft shadow on a warm sclera.
      const u=U[j/2],v=U[j/2+1],side=u>.5?1:-1;
-     const tx=(((u-(u>.5?.54:0))/.46-.443)*side*44-eyeX)/10.56,ty=((y-1.781)*1000+10.23-eyeY)/11.48;
-     const radius=sqrt(tx*tx+ty*ty);
-     const sclera=fade(.84,1.08,radius);
-     const amber=fade(.43,.58,radius)*(1-fade(.7,.98,radius))*sat(.4-ty);
-     const gleam=1-fade(.009,.052,(tx+.26)**2+(ty-.24)**2);
-     const lid=1-.53*fade(.55,.99,v);
-     r=(.027+.53*amber+.87*sclera)*lid+gleam;
-     g=(.012+.22*amber+.784*sclera)*lid+gleam;
-     b0=(.011+.025*amber+.71*sclera)*lid+gleam;
-     shade=.87;rim=0
+     const tx=(((u-(u>.5?.54:0))/.46-.453)*44*side-eyeX)/(doll?16.9:12.66);
+     const ty=((y-1.781)*1000+10.55-eyeY)/(doll?13.96:12.3);
+     const radius=sqrt(tx*tx+ty*ty),pool=fade(.42,.63,radius)*(1-fade(.74,.987,radius));
+     const sclera=fade(.9,1.055,radius),amber=pool*sat(.358-ty);
+     const gleam=(1-fade(.006,.048,((tx+.276)*(doll?1.14:1))**2+(ty-.214)**2))*.92
+      +.3*(1-fade(.001,.019,(tx-.28)**2+(ty+.375)**2));
+     const lid=1-.56*fade(.63,1,v),a=doll?.68:1;
+     r=(.019+.278*amber*a+.75*sclera*a)*lid+gleam;
+     g=(.009+.106*amber*a+.65*sclera*a)*lid+gleam*.91;
+     b0=(.009+.023*amber*a+.56*sclera*a)*lid+gleam*.8;
+     shade=.85;rim=0
     }else if(face||name==='Skin'){
-     const brim=fade(1.75,1.823,y);
-     shade=shade*.51+.38-.215*brim;
-     r*=1.1;g*=.99;b0*=.91;rim*=.43
+     const brim=fade(1.758,1.82,y);
+     if(face){
+      const side=sat(.52+.46*dot),under=fade(-.45,-.81,ny);
+      shade=.164+.647*side-.19*brim-.15*under;
+      glow=.037*fade(.54,.98,dot)+.082*fade(.134,.149,z);
+      rim*=.39
+     }else{shade=shade*.66+.249-.16*brim;rim*=.35}
     }else if(ink){
-     shade=.35;rim=0;
-     if(name==='Lips'){r=.11;g=.021;b0=.026}
+     shade=.42;rim=0;
+     if(name==='Lips'){r=.134;g=.032;b0=.021}
+     else if(y<1.742){r=.411;g=.15;b0=.093}
+     else if(r>.15){r=.685;g=.355;b0=.221}
+     else if(y>1.784){r=.066;g=.025;b0=.019}
     }else if(hair){
      glow=.048*fade(.2,.77,dot)*(1-fade(.12,.37,abs(ny-.25)));
      shade*=.84

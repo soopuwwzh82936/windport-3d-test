@@ -59,7 +59,7 @@ function lens(dt){
  b.x=clamp(q[0],left,1672-left);b.y=clamp(q[1],top,941-top);
 }
 function base(){
- [p.x,p.y]=m.home;Object.assign(p,{heading:1.05,aim:1.05,speed:0,phase:0,turn:0,watch:-.416,lookUp:-.048,run:0,stride:.57,detail:0,stop:1,motion:0});
+ [p.x,p.y]=m.home;Object.assign(p,{heading:1.05,aim:1.05,speed:0,phase:0,turn:0,gazeLead:0,greetStart:-99,greeting:0,watch:-.416,lookUp:-.048,run:0,stride:.57,detail:0,stop:1,motion:0});
  trip=[];mission=-1;aim=zoom=1;yaw=tilt=0;near=-1;
  deadline=0;tip=0;inspect=false;setLook();clearKeys();lens(1)
 }
@@ -148,7 +148,7 @@ function action(){
  if(near<0||inspect)return;unlock();trip=[];mission=-1;
  const id=near;face(id);
  if(id===0){
-  answer=t;
+  p.greetStart=t;answer=t;
   if(story===0){story=1;say('阿澄','「還記得我們的暗號嗎？你在岸上敲三短一長，我就在海上回你四聲。」',6.5)}
   else if(story===1)say('阿澄','「上回起霧，整座港我只聽得見你的鐘。」');
   else if(story===2){story=3;say('阿澄',letter?'「你也讀到那封信了？那就一起去接她。」':'「剛才還有第五聲。有人在燈塔上等我們。」',6.4)}
@@ -203,7 +203,7 @@ function move(dt){
    // covered on the quay advance the animation, including wall slides.
    const pivot=.105+.895*clamp((2.17-abs(error))/1.68);
    const strength=trip.length?1:clamp(length*1.4,.29,1);
-   p.motion=smooth(p.motion,(sprint?2.64:1.336)*strength,dt*12.6);
+   p.motion=smooth(p.motion,(sprint?2.77:1.205)*strength,dt*12.6);
    const stride=dt*p.motion*meters*worldScale*pivot;
    let jump=trip.length?min(length,stride):stride;
    const n=max(1,Math.ceil(jump/3));
@@ -218,7 +218,7 @@ function move(dt){
     active=true;tip=0;deadline=0;
     p.aim=atan2(rx,rz);
     p.run=smooth(p.run,sprint,dt*9);
-    p.stride=.57+.241*p.run;
+    p.stride=.604+.237*p.run;
     const travel=distance/(meters*worldScale);
     p.phase=(p.phase+PI*travel/p.stride)%(2*PI);
     p.speed=smooth(p.speed,clamp(travel/(dt*.83)),dt*17);
@@ -231,7 +231,7 @@ function move(dt){
  }
  if(!active){
   if(p.stop===0){p.lastSpeed=p.speed;p.lastRun=p.run}
-  p.stop=min(1,p.stop+dt/.316);
+  p.stop=min(1,p.stop+dt/.36);
   const ease=1-p.stop*p.stop*(3-2*p.stop);
   p.speed=(p.lastSpeed||0)*ease;p.run=(p.lastRun||0)*ease;
   p.motion=0
@@ -240,7 +240,8 @@ function move(dt){
  // Smooth over the seam from -pi to pi. In the model viewer the camera can
  // orbit all the way around without forcing the gaze to chase the pointer.
  const turn=inspect?p.aim-p.heading:delta;
- const change=clamp(turn*(1-exp(-(inspect?17:12)*dt)),-dt*(inspect?20:9.54),dt*(inspect?20:9.54));
+ const change=clamp(turn*(1-exp(-(inspect?17:10.8)*dt)),-dt*(inspect?20:8.15),dt*(inspect?20:8.15));
+ p.gazeLead=smooth(p.gazeLead||0,inspect?0:clamp(delta,-.918,.918),dt*16);
  p.heading+=change;
  p.turn=smooth(p.turn,inspect?0:clamp(change/(dt*9.54),-1,1),dt*11);
  let best=1;near=-1;
@@ -273,8 +274,10 @@ function move(dt){
 function frame(now){
  requestAnimationFrame(frame);
  if(!ready||document.hidden||now-last<(usingGL?13:29))return;
- const dt=min(.09,(now-last)*.001);t+=dt;p.t=t;last=now;
- move(dt);lens(dt);
+ const dt=min(.125,(now-last)*.001);last=now;
+ // Keep the gait solver at small time steps on slower, software-rendered devices.
+ const count=Math.ceil(dt*90),part=dt/count;
+ for(let tick=0;tick<count;tick++){t+=part;p.t=t;move(part)}
  let hits=t-nextBell,echo=t-reply;
  p.bell=.074*sin(9*hits)*exp(-1.74*hits);
  p.flash=max(0,1-hits*1.25);
@@ -282,6 +285,11 @@ function frame(now){
   if(hits>=j){p.bell+=.057*sin(10*(hits-j))*exp(-1.65*(hits-j));p.flash=max(p.flash,1-2*(hits-j))}
  }
  p.wave=clamp(1.64-(t-answer)*.63)*Number(t>=answer);
+ if(p.motion>.3||inspect)p.greetStart=-99;
+ const elapsed=t-(p.greetStart??-99);
+ const armLift=clamp(elapsed/.45)*clamp((1.95-elapsed)/.51);
+ p.greeting=armLift*armLift*(3-2*armLift);
+ lens(dt);
  try{render(mdl,b.subject||p,b)}catch(e){if(usingGL)software();else{ready=false;console.error(e);fail()}}
 }
 function hide(){document.body.classList.toggle('clear');$('help').hidden=true;tip=0}

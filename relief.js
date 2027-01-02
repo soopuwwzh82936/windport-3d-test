@@ -195,8 +195,8 @@ function cast(model,m,p){
  return mask
 }
 function prepare(mdl,p,b){
- const model=mdl.actor;
- model.pose(p,mdl.m,b,sOf(p.y));cast(model,mdl.m,p);
+ const model=mdl.actor.pose(p,mdl.m,b,sOf(p.y));
+ cast(model,mdl.m,p);
  mdl.world.animate(p.t,p.bell,p.wave);
  const f=project(p.x,p.y,ground(p.y),b);
  b.foot=f;
@@ -391,7 +391,7 @@ function cpu(c){
    const boxes=[[m.bell[0]-116,m.bell[1]-18,269,318],[1070,207,192,208]];
    for(let [x,y,w,h] of boxes){
     const f=min(1.15,scale);
-    if(abs(p.bell)<.001&&x<950)continue;
+    if(x<950?abs(p.bell)<.001:p.wave<.001)continue;
     reset(ceil(w*f),ceil(h*f));raster(mdl.world,b,f,true,(x-b.x)*f,(y-b.y)*f);
     cx.putImageData(image,0,0);ctx.drawImage(tmp,x,y,w,h)
    }
