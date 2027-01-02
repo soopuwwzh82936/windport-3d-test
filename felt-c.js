@@ -122,6 +122,30 @@ function FeltCast(t){
   const i=4*(x+y*t.w),u=sin(x*2.34+y*.71)+sin(y*.46-x*.59);
   pixels[i]=204+u*15;pixels[i+1]=54+u*8;pixels[i+2]=32+u*6;pixels[i+3]=255
  }
+ // Reweave the cape in its own flat chart. A strip of indigo from
+ // the centre is repeated on the bias. Sample the leaf and stem detail
+ // from the embroidered corner at the original stitch spacing.
+ const wool=[0,0,0],silk=[0,0,0];
+ function repeat(q){const m=(q%2+2)%2;return m>1?2-m:m}
+ for(let y=-3;y<=246;y++)for(let x=-4;x<=586;x++){
+  const s=x/582,h=(243-y)*1.127;
+  const warp=x*(1-.0021*h)+18*sin(s*4.02+h*.008);
+  pick(663+repeat((warp+h*.25)/53)*43,443+repeat((h-warp*.37)/74)*57,wool);
+  let u=743+min(40,.247*max(0,h-18))-(s-.343)*(531-.57*h);
+  let v=625-h-.32*max(0,741-u)+.6*max(0,632-u);
+  const lo=575+max(0,562-v)*.52,hi=min(784,747+max(0,603-v)*.244);
+  pick(clamp(u,lo,hi),clamp(v,401,607),silk);
+  let amount=smooth(406,447,v)*smooth(lo,lo+12,u)*smooth(hi,hi-5,u)*smooth(7,14,h);
+  amount*=smooth(-9,13,silk[0]-silk[2])*smooth(42,104,silk[0]);
+  const seam=smooth(2.4,.42,abs(h-7.2))*smooth(-.18,.5,cos(.399*x));
+  const grain=clamp(57/(wool[0]*.4+wool[1]*.4+wool[2]*.2+1),.804,1.27)*(.996+.043*sin(x*.15+h*.055)+.037*sin(s*35+.17*sin(h*.04)))*(.90+.1*smooth(0,5,h));
+  const i=4*((y+898)*t.w+x+1016);
+  for(let k=0;k<3;k++){
+   let col=mix(wool[k]*grain,silk[k]*1.04,amount);
+   pixels[i+k]=mix(col,193-k*32,seam*.85)
+  }
+  pixels[i+3]=255
+ }
  let img;
  if(t.img){
   img=document.createElement('canvas');img.width=t.w;img.height=1152;
@@ -280,13 +304,9 @@ function FeltCast(t){
   surface('cloak',48,40,(s,f)=>{
    const a=(s-.5)*2.74,w=sin(a),l=cos(a),gather=sin(a*11+f*1.82);
    let y=314+f*(294-35*w*w+9*cos(a*6)*f);
-   let x=w*(85+75*f)+f*f*48+gather*3*f;
-   let z=-(72+f*155)*l+side*4-10+8*gather*f;
-   let u=706-w*(41+59*f)-f*9,v=mix(440-17*w,581-63*w*w,f);
-   // Stop the embroidered trim just before the bag in the rear chart.
-   // Wrap the excess cloth back into the indigo strip on that same panel.
-   const limit=751-11*smooth(489,568,v);
-   u-=max(0,u-limit)*1.42;
+   let x=w*(85+75*f)+f*f*57+gather*4*f;
+   let z=-(72+f*155)*l+side*4-10+11*gather*f;
+   const u=1016.5+582*s,v=898.5+243*f;
    vertex(x,y,z,u,v,segment(fabric,f*4),(.925+.082*gather)*(side?.76:1))
   })
  }
@@ -334,15 +354,15 @@ function FeltCast(t){
  });
  // Twisted knitted scarf around the neck and a tapering loose end.
  tube('rib knit',[[258,0,0,42,46,1612,280,38],[267,1,0,67,66,1616,286,56],[283,-1,0,82,76,1609,295,68],[297,-3,0,84,78,1607,302,70],[310,-3,1,81,77,1609,310,69],[319,1,2,83,78,1610,319,66],[333,2,1,76,73,1611,330,57],[342,3,1,58,56,1608,336,48],[348,0,0,39,41,1609,338,31]],chest,56);
- const ribbon=[[0,309,-42,-32,23,260,344],[1,316,-13,-108,22,211,374],[2,335,24,-192,25,164,372],[3,310,57,-264,24,111,362],[4,349,75,-345,23,71,388]];
+ const ribbon=[[0,309,-42,-32,23,260,344],[1,329,-12,-110,26,227,374],[2,343,27,-201,39,164,366],[3,316,72,-274,34,113,358],[4,344,125,-346,35,71,382]];
  surface('muffler',24,48,(s,f)=>{
   let [i,y,x,z,w,u,v]=profile(ribbon,4*f),a=tau*s,j=sin(a),q=cos(a);
-  vertex(x+q*11+j*10*f,y+w*j,z-5*q-j*9,u+.78*q,v+j*17,segment(tail,i),.994+.035*j)
+  vertex(x+q*11+j*10*f,y+w*j,z-5*q-j*9,u+3*q,v+j*22,segment(tail,i),.982+.055*j)
  });
  for(let k=0;k<8;k++){
   surface('fringe',9,7,(s,f)=>{
    let j=k-3.5,l=32+10*sin(k*3.43),a=tau*s,r=3.1*(1-.7*f*f*f);
-   vertex(75+j*2.25+f*l*.46+cos(a)*r,349+j*5.9+f*l*.62+sin(a)*r+f*j*1.37,-345-l*f*.91-j*2,95-f*19,361+j*4+f*9,tail[4],.95+.11*sin(a))
+   vertex(125+j*2.55+f*l*.46+cos(a)*r,344+j*8.1+f*l*.65+sin(a)*r+f*j*1.37,-345-l*f*.91-j*2,95-f*19,361+j*4+f*9,tail[4],.95+.11*sin(a))
   })
  }
 
@@ -356,7 +376,7 @@ function FeltCast(t){
   });
   surface('red thread',12,22,(s,f)=>{
    let a=s*tau,r=sin(a),n=side===1?1:.73;
-   vertex(-69+side*(5+12*sin(PI*f*.83))+2.6*r+3*sin(6*f),192+48*n*f+3*r*f,-190-56*n*f+cos(a)*2,964+6*r,986+62*f,bell,1+.123*r)
+   vertex(-69+side*(5+6*sin(PI*f*.83))+2.7*r+3*sin(6*f),192+63*n*f+3*r*f,-190-65*n*f**.65+cos(a)*2,964+6*r,986+62*f,bell,1+.123*r)
   })
  }
  const tokenStart=points.length/3;
@@ -483,7 +503,7 @@ function FeltCast(t){
    const r=J[name].rotation;
    angles.copy(r);
    if(name==='Hand.L')angles.x-=(p.greeting||0)*.29;
-   if(i===head){angles.x-=.018;angles.z+=.032*sin(t*1.28)*(1-w);angles.y+=.025*sin(t*1.4)-.09*(p.watch||0)*(1-detail)}
+   if(i===head){angles.x-=.018;angles.z+=.032*sin(t*1.28)*(1-w);angles.y+=.025*sin(t*1.4)+.143*(p.watch||0)*(1-detail)}
    if(i===bell){angles.x+=.142*sin(p.phase+.6)*w;angles.z+=.173*w*sin(p.phase-.29)}
    if(i===hip){
     offset.makeTranslation(J.Hips.position.x*277,(J.Hips.position.y-.963)*322,-1.9);
@@ -494,7 +514,7 @@ function FeltCast(t){
    if(name.startsWith('Arm.'))angles.z+=(i===arms[0][1]?-.001:.001);
    if(name.startsWith('Elbow.'))angles.x+=.054;
    if(name.startsWith('Mantle')){angles.x*=.5;angles.y*=.53}
-   if(name.startsWith('Wind')){angles.x*=.73;angles.y*=.78;angles.z*=.63;angles.y+=.032*sin(.83*t+.7)*(1-w);angles.x+=.022*sin(.86*t-.61)}
+   if(name.startsWith('Wind')){angles.x*=.73;angles.y*=.66;angles.z*=.63;angles.y+=.032*sin(.83*t+.7)*(1-w);angles.x+=.022*sin(.86*t-.61)}
    rot.makeRotationFromEuler(angles);
    const a=rot.elements;
    rot.setPosition(x-x*a[0]-y*a[4]-z*a[8],y-x*a[1]-y*a[5]-z*a[9],z-x*a[2]-y*a[6]-z*a[10]);

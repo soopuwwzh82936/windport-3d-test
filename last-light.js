@@ -6,7 +6,7 @@ const LastLight=(()=>{
  const clamp=(n,l=0,h=1)=>min(h,max(l,n)),lerp=(a,b,t)=>a+(b-a)*t;
  const length=(s,c)=>hypot(c.x-s.x,c.y-s.y),direction=(s,c)=>atan2(c.y-s.y,c.x-s.x);
  function memory(rehearsal=false){
-  const key='windport:last-light:1'+(rehearsal?':rehearsal':'');
+  const key='windport:last-light:1'+(rehearsal==='story'?':story':rehearsal===true?':rehearsal':'');
   let bag={};
   try{bag=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
   const flags=['talked','letter','wall','bell','sailed','whale','rescued','dawn','played','mute'];
@@ -82,12 +82,67 @@ const LastLight=(()=>{
   let helm=null,history=0,thrust=0,lampUntil=-3,flare=-4,reply=-5,lastHint=-8;
   let found=!!prior?.found,towed=!!prior?.towed,met=!!prior?.met;
   let title='',until=0,priority=0;
+  // Independently steered escorts. Keep their poses in the voyage save,
+  // so stopping or reopening the chart never places them on the red sail.
+  function companion(state,home,angle){
+   if(state&&[state.x,state.y,state.a].every(Number.isFinite)&&open(state.x,state.y,12))
+    return {x:state.x,y:state.y,a:state.a,dive:Number.isFinite(state.dive)?clamp(state.dive):0};
+   return {x:home.x,y:home.y,a:angle,dive:0}
+  }
+  const mail=companion(prior?.mail,wreck,-.41),fin=companion(prior?.fin,whale,.04);
+  function clearBody(p,a,swim){
+   const r=swim?20:17,dx=cos(a),dy=sin(a);
+   return open(p.x,p.y,r)&&open(p.x+dx*(swim?30:21),p.y+dy*(swim?30:21),r-4)
+      &&open(p.x-dx*(swim?44:20),p.y-dy*(swim?44:20),r-5)
+  }
+  function advance(p,leader,swim,dt){
+   const range=length(p,leader),gap=swim?139:113,limit=swim?111:85;
+   const aim=direction(p,leader),bend=atan2(sin(aim-p.a),cos(aim-p.a));
+   const speed=clamp((range-gap)*6.9,-184,205);
+   const step=speed*dt,heading=p.a+bend*(1-exp(-dt*5.4));
+   const bank=swim?.13*sin(clock*1.5):0;
+   // Slide the companion along the nearest open tangent on a bend.
+   // Probe the prow and stern as well as the centre before committing.
+   let moved=false;
+   for(const turn of [0,.36,-.36,.76,-.76,1.19,-1.19,1.58,-1.58]){
+    const vx=cos(aim+turn+bank),vy=sin(aim+turn+bank);
+    const v={x:p.x+vx*step,y:p.y+vy*step};
+    const a=heading+turn*min(1,dt*5);
+    if((!swim&&length(v,ship)<limit)||!clearBody(v,a,swim))continue;
+    p.x=v.x;p.y=v.y;p.a=a;moved=true;break
+   }
+   if(swim){
+    // The whale dives behind the school, then takes the actual wake
+    // through narrow reefs instead of cutting a corner over an island.
+    const hidden=(!moved||range>197||range<94||length(p,ship)<101||!clearBody(p,p.a,true));
+    p.dive=clamp(p.dive+dt*(hidden?4.5:-2));
+    if(p.dive===1&&(!moved||range>197||range<94)){
+     for(let j=log.length-1;j>=0;j--){
+      const v=log[j],d=length(v,leader);
+      if(d>112&&d<178&&length(v,ship)>111&&clearBody(v,v.a,true)){
+       Object.assign(p,v);break
+      }
+     }
+    }
+   }
+  }
+  // A save from a previous build has no escort poses. Re-form the convoy
+  // in nearby open water only in this migration case.
+  function formUp(p,leader,swim){
+   for(let i=0;i<32;i++){
+    const a=leader.a+(i%2?-1:1)*Math.ceil(i/2)*PI/16,d=swim?138:114;
+    const q={x:leader.x-cos(a)*d,y:leader.y-sin(a)*d,a};
+    if(length(q,ship)>96&&clearBody(q,a,swim)){Object.assign(p,q);return}
+   }
+  }
+  if(towed&&!prior?.mail)formUp(mail,ship,false);
+  if(found&&!prior?.fin)formUp(fin,towed?mail:ship,true);
   function signal(id,arg){callbacks.effect?.(id,arg)}
   function say(message,sec=3.9,rank=0){
    if(rank<priority&&until>clock)return;
    title=message;until=clock+sec;priority=rank;callbacks.hint?.(message)
   }
-  function chart(){return {x:ship.x,y:ship.y,a:ship.a,met,found,towed}}
+  function chart(){return {x:ship.x,y:ship.y,a:ship.a,met,found,towed,mail:towed?{...mail}:null,fin:found?{...fin}:null}}
   function save(){callbacks.checkpoint?.(chart())}
   function ping(){
    if(finished||paused||clock<ready)return false;
@@ -103,7 +158,7 @@ const LastLight=(()=>{
     r.until=clock+5.8;drift=clock;
    }
    if(!found&&length(ship,whale)<125){
-    found=true;flare=clock;signal('whale');say('白鯨翻了個身，替我們壓住了浪。',4.1,4)
+    found=true;fin.dive=.7;fin.a=direction(fin,ship);flare=clock;signal('whale');say('白鯨翻了個身，替我們壓住了浪。',4.1,4)
    }else if(!towed&&length(ship,wreck)<142){
     towed=true;flare=clock;signal('rescue');say('霧裡還有一艘郵船。她看見紅帆，跟上來了。',4.3,4)
    }else if(clock-drift<.05){
@@ -149,7 +204,20 @@ const LastLight=(()=>{
    }
    const k=1-exp(-dt*(drive>0?6.4:9.6));
    ship.vx+=(vx-ship.vx)*k;ship.vy+=(vy-ship.vy)*k;
-   const x=ship.x+ship.vx*dt,y=ship.y+ship.vy*dt;
+   let x=ship.x+ship.vx*dt,y=ship.y+ship.vy*dt;
+   // Come alongside the postal boat. Preserve tangential velocity if
+   // sailing past. A tap on the boat itself stops one hull length away.
+   const mx=x-mail.x,my=y-mail.y,dist=hypot(mx,my);
+   if(dist<84){
+    const ux=dist>.01?mx/dist:cos(ship.a),uy=dist>.01?my/dist:sin(ship.a);
+    x=mail.x+ux*84;y=mail.y+uy*84;
+    const inward=min(0,ux*ship.vx+uy*ship.vy);
+    ship.vx-=inward*ux;ship.vy-=inward*uy;
+    if(helm&&length(helm,mail)<85)helm=null
+   }
+   if(!found&&helm&&length(helm,whale)<60&&length(ship,whale)<107){
+    helm=null;ship.vx*=.15;ship.vy*=.15
+   }
    if(open(x,y)){ship.x=x;ship.y=y}
    else{
     if(open(x,ship.y)){ship.x=x;ship.vy*=.3}else if(open(ship.x,y)){ship.y=y;ship.vx*=.3}
@@ -164,6 +232,8 @@ const LastLight=(()=>{
     log.push({x:ship.x,y:ship.y,a:ship.a});
     if(log.length>128)log.shift()
    }
+   if(towed)advance(mail,ship,false,dt);
+   if(found)advance(fin,towed?mail:ship,true,dt);
    if(clock-history>2.5&&speed>5){save();history=clock}
    const near=length(ship,light)<229?'light':!found&&length(ship,whale)<122?'whale':!towed&&length(ship,wreck)<140?'wreck':blocked?'whirl':'';
    if(near!==nearby){
@@ -181,7 +251,7 @@ const LastLight=(()=>{
   }
   function pause(value){paused=value;helm=null;if(value&&!finished)save()}
   say(prior?'航跡還在。向燈塔回一聲，就能讓她看見你。':'往東北尋找燈塔。敲鐘能平息急流，也能聽見回音。',5.3);
-  return {ship,log,wakes,pings,flows,tick,ping,steer,chart,save,pause,get helm(){return helm},get finished(){return finished},
+  return {ship,mail,fin,log,wakes,pings,flows,tick,ping,steer,chart,save,pause,get helm(){return helm},get finished(){return finished},
    get paused(){return paused},get t(){return clock},get message(){return until>clock?title:''},
    get towed(){return towed},get whale(){return found},get near(){return nearby},get hit(){return clock-hit},
    get cool(){return clamp((ready-clock)/1.86)},get lit(){return lampUntil-clock},get flash(){return clock-flare},

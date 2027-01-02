@@ -6,7 +6,7 @@ const opt=new URLSearchParams(location.search),touch=matchMedia('(pointer:coarse
 let can=$('harbour'),gl,render,usingGL,models={},mdl,m,loadNo=0,keyset=new Set(),contacts=new Map(),pad=[0,0],ready=false;
 let t=0,last=0,zoom=1,aim=1,yaw=0,tilt=0,inspect=false,heading=0,start=0,tip=0,deadline=0,near=-1;
 let trip=[],mission=-1,nextBell=-99,reply=-99,answer=-99,dbl=0;
-const save=LastLight.memory(opt.get("slot")==="trial"),story=save.data,audio=HarbourAudio(save),lighting=HarbourLight($('mist'));
+const save=LastLight.memory(opt.get("slot")==="story"?"story":opt.get("slot")==="trial"),story=save.data,audio=HarbourAudio(save),lighting=HarbourLight($('mist'));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let mode='land',voyage=null,chart=null,drag=null,auto=-1,sequence=null,strike=null;
 let first=true,readyToSail=false,echoCount=0,lookAt=0,oldPhase=-1;
@@ -121,7 +121,8 @@ function lens(dt){
 }
 function base(){
  modeSet("land");readyToSail=false;
- [p.x,p.y]=m.home;Object.assign(p,{heading:1.05,aim:1.05,speed:0,phase:0,turn:0,gazeLead:0,greetStart:-99,greeting:0,watch:-.416,lookUp:-.048,run:0,stride:.57,detail:0,stop:1,motion:0});
+ const angle=m.ink?.779:.84;
+ [p.x,p.y]=m.home;Object.assign(p,{heading:angle,aim:angle,speed:0,phase:0,turn:0,gazeLead:0,greetStart:-99,greeting:0,watch:m.ink?-.54:-.45,lookUp:-.048,run:0,stride:.57,detail:0,stop:1,motion:0});
  trip=[];mission=-1;aim=zoom=1;yaw=tilt=0;near=-1;
  deadline=0;tip=0;inspect=false;lookAt=0;oldPhase=-1;start=-99;setLook();clearKeys();lens(1)
 }
@@ -135,11 +136,11 @@ async function switchTo(id){
   mdl=cur;m=mdl.m;document.body.classList.toggle('doll',!!m.ink);
   document.title='風港 · 第五聲｜'+(m.ink?'微縮紅帆':'手繪暮潮');
   for(const i of ['A','C'])$(i).setAttribute('aria-pressed',String(id===i));
-  let url=new URL(location.href);url.searchParams.set('art',id);url.searchParams.set('v','06.1');
+  let url=new URL(location.href);url.searchParams.set('art',id);url.searchParams.set('v','06.2');
   try{history.replaceState(null,'',url)}catch{}
   base();
   if(prev&&locationId>=0){[p.x,p.y]=m.spots[locationId];face(locationId)}
-  if(show){heading=1.05;p.aim=p.heading=oldHeading;inspect=true;setLook()}
+  if(show){heading=p.heading;p.aim=p.heading=oldHeading;inspect=true;setLook()}
   resize();ready=true;last=performance.now();start=prev?-99:t;tip=prev?0:t+7.5;
   if(first){storeProgress({});first=false}
   write('subtitle',story.dawn?'潮又漲了。風港的廚房裡，多了一副碗筷。':story.bell?'霧裡傳來第五聲。阿澄已經把帆升起來了。':story.talked?'三短一長。這次，會有人回應嗎？':'「阿沐！昨晚，娘失蹤的那座燈塔響了。」');
@@ -480,8 +481,8 @@ function move(dt){
   if(d<best){near=i;best=d}
  }
  // Look at the actual point of interest rather than the foot of its hitbox.
- let homeLook=near<0&&!inspect&&hypot(p.x-m.home[0],p.y-m.home[1])<23&&cos(p.heading-1.05)>.96;
- let glance=homeLook?-.416:0,pitch=homeLook?-.048:0;
+ let homeLook=near<0&&!inspect&&hypot(p.x-m.home[0],p.y-m.home[1])<23&&cos(p.heading-(m.ink?.779:1.05))>.96;
+ let glance=homeLook?(m.ink?-.54:-.416):0,pitch=homeLook?-.048:0;
  if(!inspect&&near>=0&&p.speed<.5){
   const spot=m.spots[near],x=(spot[2]+spot[4])*.5,y=spot[1];
   const bearing=atan2(x-p.x,(p.y-y)/sy+94);

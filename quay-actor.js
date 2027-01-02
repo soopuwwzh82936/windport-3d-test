@@ -261,7 +261,7 @@ function create(bytes,cast){
    const {name,pos,tri:faces}=src;
    if(name==='Strand')continue;
    const cell={Ink:.0026,Face:.0068,Iris:.0022,Lips:.0021,Hair:.0154,
-     Skin:.008,Silk:.013,Bronze:.0085,Felt:.021,Indigo:.015,Linen:.015,Wool:.015,Leather:.012,Gem:.008}[name]||.005;
+     Skin:.010,Silk:.014,Bronze:.0085,Felt:.021,Indigo:.018,Linen:.018,Wool:.018,Leather:.016,Gem:.008}[name]||.005;
    const lut=new Map(),entries=[],indices=new Uint32Array(pos.length/3);
    for(let i=0;i<pos.length;i+=3){
     const x=pos[i],y=pos[i+1],z=pos[i+2];
@@ -272,17 +272,20 @@ function create(bytes,cast){
     // Preserve rings of the crown and trim, which have different dyes on
     // adjacent courses. Reduce around their circumference, never across.
     if(name==='Felt')key=Math.floor(i/6);
-    else if(name==='Silk'&&pos.length>30000)key=Math.floor(i/3);
-    else if(name==='Indigo'||name==='Linen'||name==='Leather')key=key*64+Math.round(src.albedo[i]*35);
+    else if(name==='Silk'&&pos.length>30000)key=key*8+Math.round(src.albedo[i]*5);
+    else if(name==='Indigo'||name==='Linen'||name==='Leather')key=key*64+Math.round(src.albedo[i]*16);
     let j=lut.get(key);
     if(j==null){
      j=total+entries.length;lut.set(key,j);entries.push(i)
     }
     indices[i/3]=j
    }
+   const seen=new Set();
    for(let i=0;i<faces.length;i+=3){
     const x=indices[faces[i]],y=indices[faces[i+1]],z=indices[faces[i+2]];
-    if(x!==y&&x!==z&&y!==z)tri.push(x,y,z)
+    if(x===y||x===z||y===z)continue;
+    const l=min(x,y,z),r=max(x,y,z),key=l*4294967296+(x+y+z-l-r)*65536+r;
+    if(!seen.has(key)){seen.add(key);tri.push(x,y,z)}
    }
    draw.push({...src,offset:total,samples:Uint32Array.from(entries)});
    total+=entries.length

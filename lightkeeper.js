@@ -177,7 +177,7 @@ function LanternChart(canvas,game){
  function boat(x,y,a,s,other=false){
   place(x,y,a,s);
   ellipse(-4,5,47,16,'#091d28aa');
-  const red=other?'#cf893f':'#b04128';
+  const red=other?'#427a7b':'#b04128';
   const hull='M-40 0Q-39-23 9-16Q31-13 48 0Q28 16 8 17Q-37 22-40 0Z';
   form(hull,'#503525','#e8b66d',2);
   form('M-34 0Q-34-18 7-13Q32-10 43 0Q25 11 6 13Q-34 18-34 0Z','#af7441','#1e2926',1.6);
@@ -188,7 +188,7 @@ function LanternChart(canvas,game){
   form('M-21 0 Q-11-14 -3-11 L-6 9Z','#563124');
   const sway=sin(game.t*2.9)*.034-(other?0:game.ship.heel*.33);
   place(-5,0,sway);
-  const silk=stops(c.createLinearGradient(-12,0,17,0),'#762f26',red,other?'#ffe5ac':'#ee7040','#922921');
+  const silk=other?stops(c.createLinearGradient(-12,0,17,0),'#8a612e','#e9b764','#fff0be','#ac6525'):stops(c.createLinearGradient(-12,0,17,0),'#762f26',red,'#ee7040','#922921');
   form('M-8-25 Q16-23 28-2 Q23 22 -9 24 Q8 4 -8-25 Z',silk,'#602426',1.8);
   form('M-8-25 Q21-10 28-2 Q10-25 -8-25Z','#ffb269');
   form('M-6-23 Q2-10 1 20 Q11-9 -6-23Z','#ffca8066');
@@ -196,6 +196,7 @@ function LanternChart(canvas,game){
   line([-8,-27,-8,26],'#3d221a',3);line([-9,-28,-9,27],'#edc480',1.3);
   line([2,-9,1,9],'#fbd298',1.5);
   form([-8,-21,-32,-25,-22,-20,-38,-17,-8,-15],red,'#f1b56c',.7);
+  if(other){form('M0-10 L15-10 L15 10 L0 10Z','#fff1c6','#654433',1.1);line([15,-10,6,0,15,10],'#654433',1.42)}
   c.restore();
   for(const xx of [-31,36]){
    ellipse(xx,0,4.2,4.2,'#ffe188','#723729',1.6);
@@ -291,11 +292,25 @@ function LanternChart(canvas,game){
     line([x,y,x+cos(pt.a)*6,y+sin(pt.a)*6],'#98d4bc',3.5*(1-k)+.4)
    }
   }c.globalAlpha=1;
-  function trail(idx){return game.log[max(0,game.log.length-idx)]||S}
-  if(game.towed){let a=trail(16);line([S.x,S.y,a.x,a.y],'#ecc78580',1.8);boat(a.x,a.y,a.a,.66,true)}
+  if(game.towed){
+   const a=game.mail;
+   if(inView(a.x,a.y)){
+    const m=hypot(S.x-a.x,S.y-a.y),q=clamp(1-abs(m-112)/81);
+    if(q>.05){
+     c.globalAlpha=.76*q;
+     const u=(S.x-a.x)/m,v=(S.y-a.y)/m;
+     line([a.x+u*26,a.y+v*26,(S.x+a.x)/2-v*7,(S.y+a.y)/2+u*7,S.x-u*35,S.y-v*35],'#f3d999a3',1.5);
+     c.globalAlpha=1
+    }
+    boat(a.x,a.y,a.a,.683,true)
+   }
+  }
   if(game.whale){
-   let a=trail(game.towed?31:15);c.globalAlpha=.66;
-   cetacean(a.x-39*sin(a.a),a.y+39*cos(a.a),a.a+.12*sin(3*t),.76);c.globalAlpha=1
+   const a=game.fin;
+   if(inView(a.x,a.y)&&a.dive<.998){
+    c.globalAlpha=(.67+.08*sin(1.9*t))*(1-a.dive);
+    cetacean(a.x,a.y,a.a+.057*sin(3*t),.73-.13*a.dive);c.globalAlpha=1
+   }
   }
   if(game.helm){
    let {x,y}=game.helm;
