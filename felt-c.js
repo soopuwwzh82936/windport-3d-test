@@ -39,6 +39,16 @@ function FeltCast(t){
   return [seq[i],seq[min(i+1,seq.length-1)],u-i]
  }
  function vertex(x,y,z,u,v,j,light=1){
+  // Keep bilinear footprints inside the silhouette at the ankle, the
+  // little chime and the edge of the waistcoat, even with mipmapping.
+  if(pixels[4*((v|0)*t.w+(u|0))+3]<249){
+   findEdge:for(let radius=1;radius<=29;radius++){
+    for(let k=0;k<12;k++){
+     const a=k*PI/6,ux=u+radius*cos(a),vy=v+radius*sin(a);
+     if(pixels[4*((vy|0)*t.w+(ux|0))+3]>252){u=ux;v=vy;break findEdge}
+    }
+   }
+  }
   points.push(x,810-y,z);tex.push(u,v,light);
   if(typeof j==='number'){influence.push(j,j);strength.push(0)}
   else{influence.push(j[0],j[1]);strength.push(j[2])}
@@ -52,7 +62,7 @@ function FeltCast(t){
     tri.push(p,r,p+1,p+1,r,r+1)
    }
   }
-  zones.push([name,base,points.length/3])
+  zones.push([name,base,points.length/3,n,h])
  }
  // The first column is a station in the section. Interpolate the observed
  // silhouettes with monotone cubics so that small cuffs keep their edges.
@@ -107,6 +117,11 @@ function FeltCast(t){
    pixels[i+3]=255
   }
  }
+ // A small swatch of braided crimson dyed fibre for the homecoming knot.
+ for(let y=965;y<1076;y++)for(let x=950;x<982;x++){
+  const i=4*(x+y*t.w),u=sin(x*2.34+y*.71)+sin(y*.46-x*.59);
+  pixels[i]=204+u*15;pixels[i+1]=54+u*8;pixels[i+2]=32+u*6;pixels[i+3]=255
+ }
  let img;
  if(t.img){
   img=document.createElement('canvas');img.width=t.w;img.height=1152;
@@ -132,41 +147,69 @@ function FeltCast(t){
    u=clamp(u,1097,1174);
    vertex(x,y-z*.104,z,u,v,head,.91+.08*cos(a*22+y*.05))
   });
+  // The nape is revealed when the head turns away from the camera.
+  // Wrap overlapping felt locks around the underside of the cap.
+  for(let k=0;k<8;k++){
+   surface('nape',16,13,(s,f)=>{
+    let a=1.44+k*.224+.17*f-.16*sin(PI*f+.65*k),r=sin(PI*(.042+.956*f))**.76;
+    const base=188+7*cos(k*1.7),h=base+f*(66+27*smooth(0,3,k)+6*cos(k*3.6));
+    const radial=83-27*smooth(207,294,h)+r*11*cos(s*tau);
+    const tangent=17*r*sin(s*tau);
+    const u=1126+5*sin(.91*k)+13*sin(s*tau-.23)*r,v=222+30*f+3*sin(k);
+    vertex(side*(sin(a)*radial+cos(a)*tangent),h,cos(a)*radial-6-sin(a)*tangent,u,v,head,.884+.106*cos(s*tau)-.1*smooth(.7,1,f))
+   })
+  }
+  surface('hairline',32,18,(s,f)=>{
+   const a=1.14+2.01*s,y=199+75*f,r=76-39*smooth(220,282,y);
+   vertex(side*sin(a)*r,y,cos(a)*r,1139+13*cos(3*a),232+19*f,head,.703)
+  });
   // Ear in the third photograph, including its shaded inner fold.
   surface('ear',32,14,(s,f)=>{
    let a=tau*s,r=sin(PI*f),x=sin(a)*r,y=cos(PI*f),z=cos(a)*r;
-   vertex(side*(71+15*x),236+15*y,12+14*z,1190+9.9*(z*.93+x*.26),236+9.7*y,head,.97)
+   vertex(side*(73+14*x),235+16*y,16+14*z,1190+9.9*(z*.93+x*.26),236+9.7*y,head,.97)
   })
  }
  // Tilted brim and curved, drooping hat. Turn each seam with the crown,
  // including the gold leaf band and the original stitched edge.
  const rim=[[0,0,-4],[1,104,-4],[2,112,-3],[3,116,1],[4,115,6],[5,111,8],[6,0,8]];
- surface('felt brim',86,18,(s,f)=>{
+ function feltUV(a,y){
+  // Mirrored repeat stays in the blue wool above the laurel band.
+  return [250+32*reel(a,.92),121+24*reel(y,.94)-4*reel(a,.92)]
+ }
+ function brim(a,r,h){
+  let x=r*sin(a),z=r*cos(a),y=170+h-.469*z+.139*x+4.5*sin(a*3+.38)+.018*(116-r)*sin(5*a);
+  return [x,y,z]
+ }
+ surface('felt brim',108,24,(s,f)=>{
   let a=tau*s, [k,r,h]=profile(rim,f*6),c=cos(a),w=sin(a);
-  let x=r*w,z=r*c,y=174+h-.422*z+.158*x+4.5*sin(a*3+.38);
-  const u=277+42*reel(2*a)*clamp(r/82),v=210-.88*(u-277)+h*.72+(r-103)*.4;
-  vertex(x,y-4,z,u,clamp(v,143,241),head,.92+.09*cos(a-.43))
+  vertex(...brim(a,r,h),...feltUV(r*w*.049,r*c*.056),head,(.892+.064*cos(a-.43))*(1-.202*smooth(101,83,r)))
  });
- const hat=[[0,0,169,0,92],[1,0,164,-1,98],[2,0,154,-3,95],[3,-1,139,-9,91],[4,-2,129,-15,91],[5,-4,113,-27,80],[6,-13,100,-52,61],[7,-20,91,-75,45],[8,-31,95,-99,41],[9,-40,103,-121,39],[10,-48,106,-141,32],[11,-59,117,-162,28],[12,-65,133,-180,20],[13,-69,155,-186,14],[14,-69,184,-187,6]];
- const band=[[212,223,9],[207,239,14],[199,252,14],[190,271,16],[178,287,18],[162,303,18],[146,311,18],[128,321,17],[111,331,14]];
+ for(let i=0;i<54;i++){
+  surface('brim binding',6,5,(s,f)=>{
+   let a=tau*(i+f*.54)/54,r=1.6*sin(f*PI)**.5;
+   vertex(...brim(a,116.22+r*cos(s*tau),3+r*sin(s*tau)),142+.78*sin(a),215+1.2*cos(s*tau),head,.713+.116*cos(s*tau))
+  })
+ }
+ const hat=[[0,0,188,0,89],[1,0,169,-1,98],[2,0,154,-3,95],[3,-1,139,-9,91],[4,-2,129,-15,91],[5,-4,113,-27,80],[6,-13,100,-52,61],[7,-20,91,-75,45],[8,-31,95,-99,41],[9,-40,103,-121,39],[10,-48,106,-141,32],[11,-59,117,-162,28],[12,-65,133,-180,20],[13,-69,155,-186,14],[14,-69,184,-187,6]];
+
  const curve=[-.43,-.425,-.42,-.42,-.46,-.61,-1.02,-1.47,-1.59,-1.78,-1.97,-2.33,-2.77,-3.04,-3.13];
  function crown(s,f,trim){
   let i=14*f,a=s*tau,w=sin(a),c=cos(a),[,x,y,z,r]=profile(hat,i);
   let n=min(i|0,13),turn=mix(curve[n],curve[n+1],i-n);
   let wrinkle=1+.029*cos(5*a+i*.53)+.013*sin(13*a-i*1.2);
   let k=(r+trim)*c*wrinkle,l=(r+trim)*w*wrinkle;
-  let u=243+reel(3*a)*39,v=117+20*reel(i*.908+1.6)-(u-248)*.181;
+  let [u,v]=feltUV(5*a+.17*i,i*1.046+.21*sin(3*a));
   if(trim){
-   let j=(reel(2*a-.31,.29)+1)*3.99,m=j|0,g=band[m],h=band[m+1];
-   let offset=(i-2.73)*11.8;
-   u=mix(g[1],h[1],j-m)+offset*.722;
-   v=mix(g[0],h[0],j-m)+offset*.656
+   const j=reel(2*a-.3,.98)*1.185;
+   const offset=(i-2.6)*11;
+   u=701+67*sin(j)+offset*sin(j);
+   v=140+(71+offset)*cos(j)-6*sin(j)
   }
-  vertex(x+l,y+k*sin(turn)+.118*l*(1-smooth(5,10,i)),z+k*cos(turn),u,v,head,.977+.101*c+.05*w)
+  vertex(x+l,y+k*sin(turn)+.118*l*(1-smooth(5,10,i)),z+k*cos(turn),u,v,head,(trim?.949:.913)+.108*c+.051*w-.123*exp(-((i-4.11)**2)*7))
  }
  surface('bent crown',72,70,(s,f)=>crown(s,f,0));
  surface('laurel',104,14,(s,f)=>crown(s,(1.37+f*2.72)/14,1.7));
- tube('hat bell',[[179,-69,-187,3,3,143,181,2],[192,-69,-187,4,4,139,193,3],[199,-69,-187,12,12,137,199,11],[216,-69,-187,24,24,136,215,23],[221,-69,-187,26,26,136,220,24],[237,-69,-187,18,18,136,236,17],[244,-69,-187,2,2,136,244,2]],bell);
+ tube('hat bell',[[179,-69,-187,3,3,137,197,2],[192,-69,-187,4,4,137,201,3],[199,-69,-187,12,12,137,199,11],[216,-69,-187,24,24,136,215,23],[221,-69,-187,26,26,136,220,24],[237,-69,-187,18,18,136,236,17],[244,-69,-187,2,2,136,244,2]],bell);
 
  // Tailoring measurements from the doll. The shafts of the boots,
  // rolled cuffs, cropped trousers and shoulders have different profiles.
@@ -179,14 +222,41 @@ function FeltCast(t){
   const armJoint=y=>segment([collar,arm,elbow,hand],smooth(318,372,y)+smooth(415,474,y)+smooth(503,533,y));
   tube('breeches',[[483,x*.67,0,35,37,1643,498,29],[511,x*.81,0,47,53,1643,514,35],[548,x,1,53,61,1642,548,38],[584,c,1,52,58,1640,584,39],[623,c,1,45,51,1642,620,36],[637,c,1,40,44,1642,637,36],[644,c,1,42,45,1642,644,37],[656,c,1,39,37,1642,655,31],[665,c,1,27,28,1640,664,17]],legJoint);
   tube('leg',[[642,c,0,23,24,1640,653,14],[665,c,0,22,22,1640,667,16],[690,c,-1,20,21,1640,675,15],[717,b,-1,18,20,1640,678,12]],legJoint);
-  // Boot texture charts: both the broad front strap and side buckle.
-  tube('turned boot',[[680,c,-1,21,22,1150,681,16],[684,c,-1,34,32,1147,687,30],[691,c,-1,35,32,1146,694,30],[707,c,-1,36,34,1147,707,28],[714,c,-1,31,31,1148,713,25],[729,b,-2,30,32,1148,728,26],[741,b,-2,34,35,1147,735,28],[751,b,1,34,37,1145,744,27],[766,b,5,32,36,1145,758,27],[777,b,5,32,35,1145,764,24]],legJoint);
-  const shoe=[[744,26,27,0,1149,743,24],[755,32,39,3,1153,754,35],[766,35,55,16,1162,766,46],[773,38,68,27,1172,775,58],[781,40,71,30,1174,783,61],[793,40,72,30,1176,791,62],[799,41,73,30,1178,797,60],[806,39,71,30,1179,804,57],[810,35,66,29,1178,807,51],[810.1,0,0,14,1184,806,0]];
-  surface('stitched sole',42,27,(s,f)=>{
-   let [y,w,d,o,u,v,du]=profile(shoe,mix(744,810.1,f));
-   const a=s*tau,l=softPow(sin(a),.77),r=softPow(cos(a),.86),z=o+d*r;
-   vertex(b+l*w,y,z,u+du*reel(a+1.07,.48),v,segment([boot,toe],smooth(40,75,z)),.89+.08*l+.06*r)
+  // The welt, leather upper and cuff share the same last. The outward
+  // side is taken from the profile view. Both buckles now face outward.
+  const binding=y=>segment([knee,boot],smooth(717,773,y));
+  const last=[[679,27,27,-1,1155,682,19],[684,34,34,-1,1156,691,29],
+   [703,36,36,-1,1156,713,32],[711,35,34,-1,1156,721,31],
+   [715,31,31,-1,1155,724,30],[724,32,34,-2,1156,731,32],
+   [739,35,38,-2,1157,746,35],[748,35,40,0,1159,753,37],
+   [759,36,49,9,1167,760,45],[772,38,66,24,1181,771,60],
+   [779,39,70,28,1182,780,60],[789,39,70,29,1182,789,61],
+   [792,39,70,29,1183,791,60]];
+  surface('turned boot',56,48,(s,f)=>{
+   const [y,w,d,o,u,v,du]=profile(last,679+113*f),a=tau*s,r=softPow(cos(a),.85),l=softPow(sin(a),.78);
+   const flat=smooth(0,-.75,l*sign),tip=smooth(747,794,y);
+   const q=mix(r,.82*r-.07,flat)+.067*l*smooth(.4,.98,r);
+   vertex(mix(c,b,smooth(680,720,y))+w*l,y,o+d*r,u+q*du,v+.8*l,binding(y),
+    (.91+.092*sign*l-.045*r)*(1-.21*flat-.1*smooth(704,712,y)*(1-smooth(715,720,y))))
   });
+  const shoe=[[789,38,68,28,1182,789,54],[792,41,72,29,1181,794,60],[796,41,72,29,1181,797,60],
+   [800,40,71,29,1181,800,60],[805,39,71,29,1181,803,60],[808,37,68,28,1182,806,52],[810,33,64,27,1181,806,47],[810.1,1,.1,17,1181,806,1]];
+  surface('stitched sole',48,18,(s,f)=>{
+   let [y,w,d,o,u,v,du]=profile(shoe,mix(789,810.1,f));
+   const a=s*tau,l=softPow(sin(a),.77),r=softPow(cos(a),.86),z=o+d*r;
+   vertex(b+l*w,y-3.2*smooth(55,98,z),z,u+du*r,v,boot,(.82+.08*l+.06*r)*(1+.39*smooth(789,793,y)*(1-smooth(795,799,y))))
+  });
+  surface('cuff lining',32,6,(s,f)=>{
+   const a=tau*s;
+   vertex(c+(22+f*10)*sin(a),678+5*f,-1+(22+f*10)*cos(a),247+13*cos(a),679+2*f,knee,.71+.31*f)
+  });
+  // Honey-coloured linen thread following the actual curved toe cap.
+  for(let j=0;j<11;j++){
+   surface('lockstitch',8,4,(s,f)=>{
+    const a=(j+.32+.56*f)*PI/11-PI*.5,r=1.15*sin(PI*f),w=41.3+r*cos(tau*s);
+    vertex(b+w*softPow(sin(a),.77),793+r*sin(tau*s)-2.7*cos(a)**3,29+(72.1+r*cos(tau*s))*softPow(cos(a),.86),301+1.4*sin(6*s),136+1.2*cos(5*f),boot,.954+.12*sin(tau*s))
+   })
+  }
   const sleeveRows=[[313,61,0,10,12,1196,337,5],[345,75,0,40,40,1190,344,20],[371,90,0,44,43,1191,362,32],[384,95,0,47,45,1192,380,32],[390,96,0,48,47,1190,387,31],[398,98,0,47,46,1188,394,30],[402,98,0,36,38,1188,398,28]];
   surface('mantle seam',36,24,(s,f)=>{
    const a=s*tau,[y,x,z,d,r,u,v,du]=profile(sleeveRows,mix(314,402,f)),q=reel(a-.8*sign);
@@ -223,28 +293,82 @@ function FeltCast(t){
   let y=314+f*(294-35*w*w+9*cos(a*6)*f);
   let x=w*(85+78*f)+f*f*41+gather*3*f;
   let z=-(72+f*171)*cos(a)-15+8*gather*f;
-  vertex(x,y,z,370-10*q+11*(s-.5),337+125*q,segment(fabric,f*4),.942)
+  vertex(mix(x,-122+(s-.5)*13,q**5),mix(y,455,q**5),mix(z,-133,q**6),371-11*q+13*(s-.5),337+120*q,segment(fabric,f*4),.942)
  });
- // Bag chart is read from the first view, with its actual brass buckle.
- const satchel=[[460,0,0,478],[468,47,21,482],[479,57,26,487],[521,58,28,531],[561,56,28,564],[575,50,25,581],[583,35,19,587],[585,2,1,588]];
- surface('case',48,28,(s,f)=>{
-  let [y,w,d,v]=profile(satchel,460+f*125),a=s*tau,X=softPow(sin(a),.43),Z=softPow(cos(a),.47);
-  vertex(-111-.779*w*X-.627*d*Z,y+5*X,-141+.627*w*X-.779*d*Z,347+X*w*.907,v+3*X,bag,.92+.09*Z)
+ // Project the broad flap in the first view. The gussets unroll
+ // separately to avoid stretching the rim or cloning the buckle.
+ const satchel=[[460,3,2,477],[467,45,16,482],[479,56,25,488],[508,57,27,516],[530,56,24,532],[561,55,25,564],[575,48,23,581],[583,32,15,587],[585,2,1,588]];
+ function casePoint(X,Z,y,u,v,key){
+  vertex(-105-.824*X-.566*Z,y+7*X/56,-133+.566*X-.824*Z,u,v,bag,key)
+ }
+ surface('case',64,36,(s,f)=>{
+  let [y,w,d,v]=profile(satchel,460+f*125),a=s*tau,X=softPow(sin(a),.46),Z=softPow(cos(a),.43);
+  // The two side panels have a folded lip.
+  const side=smooth(.74,.986,abs(X)),du=mix(X*.973,Math.sign(X)*(.665+.25*Z),side);
+  const u=346+du*w*(.974-.073*smooth(492,464,y));
+  casePoint(X*w,Z*d,y,u,v+5*X+4*smooth(492,471,y),.97-.21*side+.089*Z)
+ });
+ for(const side of [-1,1]){
+  surface('gusset',16,32,(s,f)=>{
+   const y=474+98*f,[,w,d,v]=profile(satchel,y),q=s*2-1;
+   const x=w*(1.022-.111*q**4)-2.1*sin(PI*s)*sin(PI*f),u=side<0?1129+21*s:1129+21*(1-s);
+   casePoint(x*side,q*d*.92,y,u,514+68*f-3*q,.95+.12*cos(6*s)-.1*sin(3.14*f))
+  });
+  for(let j of [-1,1])surface('piping',9,24,(s,f)=>{
+   let y=476+96*f,[,w,d,v]=profile(satchel,y);
+   casePoint(side*(w*.984+1.96*cos(s*tau)),j*(d*.717+1.96*sin(s*tau)),y,320+cos(s*tau),535+28*f,1.12+.15*cos(tau*s))
+  })
+ }
+ // The shoulder strap wraps the cape down to a little fixed ring.
+ surface('leather tab',14,20,(s,q)=>{
+  const a=s*tau;
+  casePoint(15+7*sin(a),9+3*cos(a),455+25*q,361+4*sin(a),443+25*q,1)
+ });
+ surface('ring',24,10,(s,f)=>{
+  let a=tau*s,b=tau*f;
+  casePoint(15+(8+2*cos(b))*sin(a),14+2*sin(b),462+(8+2*cos(b))*cos(a),134+4*sin(a),216+4*cos(a),.946+.192*sin(b))
  });
  // Twisted knitted scarf around the neck and a tapering loose end.
  tube('rib knit',[[258,0,0,42,46,1612,280,38],[267,1,0,67,66,1616,286,56],[283,-1,0,82,76,1609,295,68],[297,-3,0,84,78,1607,302,70],[310,-3,1,81,77,1609,310,69],[319,1,2,83,78,1610,319,66],[333,2,1,76,73,1611,330,57],[342,3,1,58,56,1608,336,48],[348,0,0,39,41,1609,338,31]],chest,56);
  const ribbon=[[0,309,-42,-32,23,260,344],[1,316,-13,-108,22,211,374],[2,335,24,-192,25,164,372],[3,310,57,-264,24,111,362],[4,349,75,-345,23,71,388]];
- surface('muffler',22,44,(s,f)=>{
+ surface('muffler',24,48,(s,f)=>{
   let [i,y,x,z,w,u,v]=profile(ribbon,4*f),a=tau*s,j=sin(a),q=cos(a);
-  vertex(x+q*9,y+w*j,z-4*q-j*10,u,v+j*17,segment(tail,i),.994+.035*j)
+  vertex(x+q*11+j*10*f,y+w*j,z-5*q-j*9,u+.78*q,v+j*17,segment(tail,i),.994+.035*j)
  });
  for(let k=0;k<8;k++){
   surface('fringe',9,7,(s,f)=>{
    let j=k-3.5,l=32+10*sin(k*3.43),a=tau*s,r=3.1*(1-.7*f*f*f);
-   vertex(75+f*l*.46+cos(a)*r,349+j*5.9+f*l*.62+sin(a)*r+f*j*1.37,-345-l*f*.91-j*2,95-f*19,361+j*4+f*9,tail[4],.95+.11*sin(a))
+   vertex(75+j*2.25+f*l*.46+cos(a)*r,349+j*5.9+f*l*.62+sin(a)*r+f*j*1.37,-345-l*f*.91-j*2,95-f*19,361+j*4+f*9,tail[4],.95+.11*sin(a))
   })
  }
 
+ // Keepsakes travel with this exact set of joints. The two ends of
+ // the red thread share a knot, the little whale is pinned to the cape.
+ const threadStart=points.length/3;
+ for(let side of [-1,1]){
+  surface('ribbon knot',14,9,(s,f)=>{
+   let a=s*tau,r=4.6*sin(f*PI);
+   vertex(-69+side*(2+5*sin(f*PI))+r*sin(a),188+10*f,-187+r*cos(a),966+3*sin(a),1016+4*f,bell,1.16+.15*sin(a))
+  });
+  surface('red thread',12,22,(s,f)=>{
+   let a=s*tau,r=sin(a),n=side===1?1:.73;
+   vertex(-69+side*(5+12*sin(PI*f*.83))+2.6*r+3*sin(6*f),192+48*n*f+3*r*f,-190-56*n*f+cos(a)*2,964+6*r,986+62*f,bell,1+.123*r)
+  })
+ }
+ const tokenStart=points.length/3;
+ function chip(x,y,z,shade){
+  const q=clamp(.64+x*.004,0,1);
+  vertex(68+x,489+y,-166+.514*x-.43*y-z,141+3.8*q,212+6*shade,segment(fabric,2.29+y/68),shade*1.08)
+ }
+ surface('whalebone',24,22,(s,f)=>{
+  const a=tau*s,r=sin(PI*f)**.68*(1.29-f*.42);
+  chip(17-33*f,6.7*r*sin(a)-6.83*f*f,r*4*cos(a),.834+.17*cos(a))
+ });
+ for(let k of [-1,1])surface('fluke',12,8,(s,f)=>{
+  let a=tau*s,w=sin(PI*f);
+  chip(-13-6*f+4*w*cos(a),-6+k*f*8-2*w,w*sin(a)*2,.88+.12*cos(a))
+ });
+ 
  const N=points.length/3,P=new Float32Array(points),I=new Uint8Array(influence),W=new Float32Array(strength);
  const V=new Float32Array(N*6),S3=new Float32Array(N*3),support=[[0,0,0],[0,0,0]];
  for(let i=0;i<N;i++){
@@ -260,6 +384,7 @@ function FeltCast(t){
    const y=810-P[3*i+1];
    let ao=1;
    if(name==='porcelain')ao-=.15*smooth(200,149,y)+.093*smooth(242,281,y);
+   if(name==='turned boot')ao-=.16*smooth(709,686,y);
    if(name==='linen')ao-=.234*smooth(425,392,y);
    if(name==='leg'||name==='palm')ao-=.172*smooth(29,7,y-(name==='leg'?644:508));
    if(name==='breeches')ao-=.15*smooth(570,499,y);
@@ -268,7 +393,81 @@ function FeltCast(t){
    brightness[i]=V[6*i+5]*ao*(1+mottling*(name==="porcelain"?.006:.065))
   }
  }
- const out={v:V,t,idx:new Uint32Array(tri),support,shadow:S3,triangleCount:tri.length/3,travelTriangles:tri.length/3,deform};
+ // Solve the legs in body space using the actual welt of each boot.
+ // Only after both feet have a contact point is the pose turned into
+ // world space. This keeps the heel planted, even with a swaying waist.
+ const Vec=THREE.Vector3,quat=new THREE.Quaternion(),v1=new Vec(),v2=new Vec(),v3=new Vec();
+ const feet=[{},{}],soles=zones.filter(z=>z[0]==='stitched sole');
+ const supportLegs=legs.map(([a,b,c,d],i)=>{
+  const point=j=>new Vec(bones[j].x,bones[j].y,bones[j].z);
+  const H=point(a),K=point(b),A=point(c),L=H.distanceTo(K),R=K.distanceTo(A);
+  const sole=soles[i],sample=[];
+  for(let j=sole[1];j<sole[2];j++)if(P[3*j+1]<19)sample.push(j*3);
+  return {H,K,A,L,R,thigh:bones[a].m,calf:bones[b].m,foot:bones[c].m,tips:bones[d].m,
+   hip:new Vec(),knee:new Vec(),ankle:new Vec(),axis:new Vec(),sample}
+ });
+ function align(m,a,b,u,v){
+  quat.setFromUnitVectors(v1.subVectors(b,a).normalize(),v2.subVectors(v,u).normalize());
+  m.makeRotationFromQuaternion(quat);
+  m.setPosition(v1.copy(u).sub(v2.copy(a).applyMatrix4(m)))
+ }
+ function solveLegs(){
+  let drop=0;
+  for(let i=0;i<2;i++){
+   const leg=supportLegs[i],f=feet[i],a=leg.foot;
+   const {A,ankle,sample}=leg;
+   leg.hip.copy(leg.H).applyMatrix4(bones[hip].m);
+   const r=f.pitch,ct=cos(r),st=sin(r),pivot=r>0?91:-36;
+   a.makeRotationFromEuler(angles.set(r,f.splay,0,'YXZ'));
+   // Roll over the edge of the sole, with a rigid last.
+   let low=Infinity;
+   for(const j of sample)low=min(low,P[j+1]*ct-P[j+2]*st);
+   const lift=f.y-low,roll=pivot*(1-ct);
+   const dz=f.z+roll*cos(f.splay),dx=f.x+roll*sin(f.splay);
+   a.setPosition(dx-A.x*cos(f.splay),lift,dz+A.x*sin(f.splay));
+   ankle.copy(A).applyMatrix4(a);leg.tips.copy(a);
+   const span=leg.L+leg.R-1.6;
+   const excess=leg.hip.y-ankle.y-sqrt(max(1,span*span-(leg.hip.x-ankle.x)**2-(leg.hip.z-ankle.z)**2));
+   drop=.5*(drop+excess+hypot(drop-excess,3.1))
+  }
+  for(const b of bones)b.m.elements[13]-=drop;
+  for(let i=0;i<2;i++){
+   const {H,K,A,L,R,thigh,calf,foot,tips,hip:h,knee,ankle,axis}=supportLegs[i];
+   h.y-=drop;foot.elements[13]+=drop;tips.copy(foot);
+   axis.subVectors(ankle,h);
+   const len=max(.1,axis.length()),along=(L*L-R*R+len*len)/(2*len);
+   axis.multiplyScalar(1/len);v3.set((i?1:-1)*.12,0,1);
+   v3.addScaledVector(axis,-v3.dot(axis)).normalize();
+   knee.copy(h).addScaledVector(axis,along).addScaledVector(v3,sqrt(max(0,L*L-along*along)));
+   align(thigh,H,K,h,knee);align(calf,K,A,knee,ankle)
+  }
+ }
+  // Resample each panel independently. Keep every boundary row, the
+ // embroidery and the face UV seams. The two index sets share one rig.
+ function daylight(){
+  const ids=[],indices=[];
+  for(const [name,lo,hi,n,h] of zones){
+   const n1=Math.ceil(n/({porcelain:2.5,locks:2.1,'felt brim':2,cloak:1.65,laurel:1.62,case:1.72}[name]||2.45));
+   const h1=Math.ceil(h/({porcelain:2.6,locks:2,'felt brim':1.6,laurel:1.7,cloak:2,linen:1.5,'stitched sole':1.5}[name]||2.1));
+   const depart=ids.length;
+   for(let i=0;i<=h1;i++){
+    for(let j=0;j<=n1;j++){
+     const src=lo+Math.round(i*h/h1)*(n+1)+Math.round(j*n/n1);
+     ids.push(src);
+     if(j===n1||i===h1)continue;
+     const l=depart+i*(n1+1)+j,r=l+n1+1;
+     indices.push(l,r,l+1,l+1,r,r+1)
+    }
+   }
+  }
+  const v=new Float32Array(6*ids.length);
+  for(let j=0;j<ids.length;j++){
+   v[j*6+3]=V[6*ids[j]+3];v[j*6+4]=V[6*ids[j]+4];
+  }
+  return {ids:new Uint32Array(ids),idx:new Uint32Array(indices),v,t,support,shadow:new Float32Array(ids.length*3)}
+ }
+ const travel=daylight();
+ const out={feet,v:V,t,idx:new Uint32Array(tri),support,shadow:S3,triangleCount:tri.length/3,travelTriangles:travel.idx.length/3,deform};
  const rot=new M(),offset=new M(),angles=new THREE.Euler();
  const kind=bones.map(b=>b.m.elements);
  function deform(J,p,height,cam){
@@ -276,29 +475,34 @@ function FeltCast(t){
   const el=.333-.216*detail,sy=sin(el),cy=cos(el),k=height/734,dep=1.73*(p.y-710);
   for(let i=0;i<bones.length;i++){
    const {m,name,x,y,z,parent}=bones[i];
-   if(i===root){m.makeRotationY(PI-p.heading);continue}
+   if(i===root){m.identity();continue}
    const r=J[name].rotation;
    angles.copy(r);
    if(name==='Hand.L')angles.x-=(p.greeting||0)*.29;
-   if(i===head){angles.x-=.023;angles.y+=.023*sin(t*1.4)-.09*(p.watch||0)*(1-detail)}
+   if(i===head){angles.x-=.018;angles.z+=.032*sin(t*1.28)*(1-w);angles.y+=.025*sin(t*1.4)-.09*(p.watch||0)*(1-detail)}
    if(i===bell){angles.x+=.142*sin(p.phase+.6)*w;angles.z+=.173*w*sin(p.phase-.29)}
    if(i===hip){
     offset.makeTranslation(J.Hips.position.x*277,(J.Hips.position.y-.963)*322,-1.9);
     m.multiplyMatrices(bones[parent].m,offset)
    }else m.copy(bones[parent].m);
    if(i===head){m.multiply(offset.makeTranslation(x,y,z));m.scale({x:1.08,y:1.05,z:1.08});m.multiply(offset.makeTranslation(-x,-y,-z))}
-   if(i===bag){angles.x*=.65;angles.z-=.049}
+   if(i===bag){angles.x*=.48;angles.z-=.039;angles.z+=.053*(p.turn||0)+.022*w*sin(p.phase-.61)}
    if(name.startsWith('Arm.'))angles.z+=(i===arms[0][1]?-.001:.001);
    if(name.startsWith('Elbow.'))angles.x+=.054;
    if(name.startsWith('Mantle')){angles.x*=.5;angles.y*=.53}
-   if(name.startsWith('Wind')){angles.x*=.73;angles.y*=.71;angles.z*=.6}
+   if(name.startsWith('Wind')){angles.x*=.73;angles.y*=.78;angles.z*=.63;angles.y+=.032*sin(.83*t+.7)*(1-w);angles.x+=.022*sin(.86*t-.61)}
    rot.makeRotationFromEuler(angles);
    const a=rot.elements;
    rot.setPosition(x-x*a[0]-y*a[4]-z*a[8],y-x*a[1]-y*a[5]-z*a[9],z-x*a[2]-y*a[6]-z*a[10]);
    m.multiply(rot)
   }
-  let bottom=Infinity;
-  for(let i=0,j=0,l=0;i<N;i++,j+=3,l+=6){
+  solveLegs();
+  rot.makeRotationY(PI-p.heading);
+  for(const b of bones)b.m.premultiply(rot);
+  const target=detail<.06&&(cam.h>530||cam.w>960)?travel:out;
+  const {ids,v:draw,shadow}=target,count=draw.length/6;
+  for(let a0=0,u0=0,l=0;a0<count;a0++,u0+=3,l+=6){
+   const i=ids?ids[a0]:a0,j=i*3;
    let a=kind[I[2*i]],b=kind[I[2*i+1]],blend=W[i],x=P[j],y=P[j+1],z=P[j+2];
    let X=a[0]*x+a[4]*y+a[8]*z+a[12],Y=a[1]*x+a[5]*y+a[9]*z+a[13],Z=a[2]*x+a[6]*y+a[10]*z+a[14];
    if(blend){
@@ -306,25 +510,24 @@ function FeltCast(t){
     Y+=blend*(b[1]*x+b[5]*y+b[9]*z+b[13]-Y);
     Z+=blend*(b[2]*x+b[6]*y+b[10]*z+b[14]-Z)
    }
+   if(i>=threadStart){
+    if(i>=tokenStart?!p.whale:!p.dawn){draw[l]=p.x;draw[l+1]=p.y;draw[l+2]=dep;shadow[u0]=shadow[u0+1]=shadow[u0+2]=0;continue}
+    if(i<tokenStart){const f=smooth(616,568,y);X+=5.2*f*sin(t*3.7+.089*y);Z+=4.5*f*cos(t*3.3+.077*y)}
+   }
    const nx=normals[j],ny=normals[j+1],nz=normals[j+2];
    const dot=.64*(a[0]*nx+a[4]*ny+a[8]*nz)+.74*(a[1]*nx+a[5]*ny+a[9]*nz)+.19*(a[2]*nx+a[6]*ny+a[10]*nz);
-   V[l+5]=brightness[i]*(.956+.179*dot+.115*max(0,2.1*dot-1.18));
+   draw[l+5]=brightness[i]*(.956+.179*dot+.115*max(0,2.1*dot-1.18));
    X*=k;Y*=k;Z*=k;
-   bottom=min(bottom,Y);
-   S3[j]=X;S3[j+1]=Y;S3[j+2]=Z*sy;
-   V[l]=p.x+X;V[l+1]=p.y-Y*cy+Z*sy;V[l+2]=dep+Y*sy+Z*cy+28
-  }
-  // One vertical translation preserves all relative joint positions.
-  for(let j=1,l=1;j<S3.length;j+=3,l+=6){
-   S3[j]-=bottom;V[l]+=bottom*cy;V[l+1]-=bottom*sy
+   shadow[u0]=X;shadow[u0+1]=Y;shadow[u0+2]=Z*sy;
+   draw[l]=p.x+X;draw[l+1]=p.y-Y*cy+Z*sy;draw[l+2]=dep+Y*sy+Z*cy+28
   }
   for(let i=0;i<2;i++){
    const a=kind[legs[i][2]],x=i?58:-58;
    support[i][0]=k*(a[0]*x+25*a[8]+a[12]);
    support[i][1]=k*sy*(a[2]*x+25*a[10]+a[14]);
-   support[i][2]=1-smooth(3,30,(a[1]*x+25*a[9]+a[13])-bottom/k)
+   support[i][2]=1-smooth(0,25,feet[i].y)
   }
-  return out
+  return target
  }
  return out
 }

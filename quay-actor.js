@@ -8,10 +8,14 @@ function fade(a,b,x){let k=sat((x-a)/(b-a));return k*k*(3-2*k)}
 const wrap=x=>atan2(sin(x),cos(x));
 let pending;
 function load(cast){
+ if(cast)return Promise.resolve(create(null,cast));
  const raw=pending||=fetch('Amu.glb').then(res=>{if(!res.ok)throw Error('Amu.glb '+res.status);return res.arrayBuffer()});
  return raw.then(bytes=>create(bytes,cast))
 }
 function create(bytes,cast){
+ const parent=new T.Group(),links={},batches=[],morphs=[];
+ let count=0,out,travel,bones;
+ if(!cast){
  const bin=new DataView(bytes),size=bin.getUint32(12,true),start=28+size;
  if(bin.getUint32(0,true)!==0x46546c67||bin.getUint32(4,true)!==2)throw Error('阿沐的模型格式有誤');
  const file=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,size)));
@@ -29,8 +33,7 @@ function create(bytes,cast){
   return new T.BufferAttribute(data,step,!!a.normalized)
  }
 
- const parent=new T.Group();
- const links={},skeleton=file.skins[0],bind=attribute(skeleton.inverseBindMatrices).array;
+ const skeleton=file.skins[0],bind=attribute(skeleton.inverseBindMatrices).array;
  // Recover each joint's bind-space pivot and align the controller axes with the harbour axes.
  const joints=skeleton.joints.map((id,i)=>{
   const b=new T.Bone();b.name=file.nodes[id].name;links[b.name]=b;
@@ -42,14 +45,12 @@ function create(bytes,cast){
  links.Root.traverse(o=>{o.userData.center=o.position.clone()});
  for(const b of joints)if(b.parent)b.position.sub(b.parent.userData.center);else parent.add(b);
  parent.updateMatrixWorld(true);
- const bones=new T.Skeleton(joints);
+ bones=new T.Skeleton(joints);
 
  const ids=Object.fromEntries(joints.map((o,i)=>[o.name,i]));
  // Keep indexed triangles and all nonzero skin weights. Keep sparse facial
  // offsets in memory, no texture atlas or view-dependent silhouettes.
- const batches=[],morphs=[];
- let count=0,out,travel;
- if(!cast){
+
  function add(name,pos,normal,colors,tri,indices,weights,uv){
   const n=pos.length/3,j=indices||new Uint16Array(n*4),w=weights||new Float32Array(n*4);
   if(!weights)for(let i=0;i<n;i++){j[i*4]=ids.Head;w[i*4]=1}
@@ -208,6 +209,11 @@ function create(bytes,cast){
  loft('Bronze',40,dome.length-1,(i,a)=>[point[0]+dome[i][1]*cos(a),point[1]-.105+dome[i][0],point[2]+dome[i][1]*sin(a),brass,i>9?.36:1],true);
  loft('Bronze',20,8,(i,a)=>[point[0]+.007*cos(a),point[1]-.032+i*.0048,point[2]+.007*sin(a),brass],false);
 
+ // A length of the same crimson thread on the painted traveller.
+ for(let side of [1,-1])loft('Promise',9,15,(i,a)=>{
+  const d=i/15;
+  return [point[0]+side*(.007+.022*d)+.004*sin(a),point[1]-.013-d*(side>0?.117:.078),point[2]-.136*d+.002*cos(a),[.72,.062,.014]]
+ });
  // Narrow the brim while preserving the sculpted crown and its pendant.
  for(let k=capStart;k<chimeStart;k++){
   if(k===tipStart)continue;
@@ -287,8 +293,12 @@ function create(bytes,cast){
  travel=makeTravelMesh();
  out.travelTriangles=travel.idx.length/3;
  }else{
-  // The C edition reuses only the joint controller. Its head and garments
-  // have independent geometry, bind positions, proportions and materials.
+  // The miniature has its own bind geometry and pivots. The controller
+  // only needs local rotations, so loading the A model is unnecessary.
+  const names=['Root','Hips','Spine','Chest','Neck','Head','Fringe','Chime','Satchel'];
+  for(const side of ['.L','.R'])for(const part of ['Clavicle','Arm','Elbow','Hand','Thumb','Digit0','Digit1','Digit2','Digit3','Leg','Shin','Foot','Toe'])names.push(part+side);
+  for(let i=0;i<5;i++)names.push('Mantle'+i,'Wind0_'+i,'Wind1_'+i);
+  for(const name of names)links[name]=new T.Bone();
   out=cast;out.pose=pose;out.joints=links;
  }
  const weights=Object.create(null),foot=new T.Vector3();
@@ -329,6 +339,13 @@ function create(bytes,cast){
   ankle.rotation.x=pitch-flex-bend+.0258;
   ankle.rotation.y=side*(.139-.103*walk);ankle.rotation.z=-abd-roll;
   toe.rotation.x=-pitch*(pitch>0?.8:.25);
+  if(cast){
+   const target=cast.feet[side>0?1:0];
+   target.y=rise*322;
+   target.z=322*(reach*lead-(1-reach)*side*.079);
+   target.x=side*(50-9*reach);
+   target.pitch=pitch;target.splay=side*(.152-.121*reach)
+  }
   const arm=links['Arm'+suffix],elbow=links['Elbow'+suffix],hand=links['Hand'+suffix];
   // Clavicle, upper arm, forearm and fingers overlap in time. The
   // elbows lead on the backswing, wrists follow on the return.
@@ -381,6 +398,7 @@ function create(bytes,cast){
   const nod=sin(t*1.52)*.012+lift*walk*.013+.018*sin(t*.83)*(1-walk)+.061*(p.greeting||0)*sin(5.1*t);
   neck.rotation.set(-lean*.59-.03+.42*lookUp,.36*focus-.5*chest.rotation.y,.017*shift+.012*(1-walk));
   head.rotation.set(nod-lean*.38-.016+.61*lookUp-.102*listen-.014*inspect,.49*focus-.37*chest.rotation.y-.013*gait+.04*sin(t*1.32)*(1-walk),.016*sin(t*1.017)-.027*shift-.041*turn,'YXZ');
+  if(!cast){
   const blink=1-fade(.038,.119,min(...[2.41,6.33,6.7,11.42,15.73].map(k=>abs(t%17.07-k))));
   const quiet=1-walk,notice=sat(abs(focus)*1.35+listen*.72),joy=p.wave||0;
   const smile=(doll?.125:.048)+(doll?.52:.39)*joy+.048*sin(t*1.1)*quiet-.05*run;
@@ -404,6 +422,7 @@ function create(bytes,cast){
   weights.MouthRound=.064*listen;weights.LipPress=.112*thinking;
   weights.JawOpen=.067*listen+.045*joy;weights.MouthLeft=.045*thinking;
   for(let morph of morphs)morph(weights,doll);
+  }
   links.Fringe.rotation.x=.016*sin(t*2)+.019*gait;
   links.Chime.rotation.set(.08*sin(t*2.5)+.19*gait,0,.105*cos(t*3.4)+.106*turn);
   links.Satchel.position.z=-.121-.029*walk;
@@ -446,6 +465,7 @@ function create(bytes,cast){
    const samples=part.samples,n=samples?samples.length:A.length/3;
    for(let vtx=0,k=6*part.offset,l=3*part.offset;vtx<n;vtx++,k+=6,l+=3){
     const i=samples?samples[vtx]:vtx*3,j=i/3*4;
+    if(name==='Promise'&&!p.dawn){P[k]=p.x;P[k+1]=p.y;P[k+2]=dep;S[l]=S[l+1]=S[l+2]=0;continue}
     const x=A[i],y=A[i+1],z=A[i+2],a=N[i],b=N[i+1],c=N[i+2];
     let X=0,H=0,Z=0,nx=0,ny=0,nz=0;
     for(let n=j;n<j+4;n++){

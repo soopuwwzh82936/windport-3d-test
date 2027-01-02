@@ -172,7 +172,7 @@ function cast(model,m,p){
  const pts=model.shadow,s=sOf(p.y),scale=.321/s;
  const ray=m.ink?.61:1.012,mask=occlusion;
  mask.fill(0);
- for(let k=0;k<pts.length;k+=6){
+ for(let k=0;k<pts.length;k+=pts.length>82000?6:3){
   const h=max(0,pts[k+1]),x=pts[k],z=pts[k+2];
   const xx=(168.5+scale*(x-h*ray))|0,yy=(40.5+scale*(h*ray*.353+z))|0;
   if(xx<2||xx>=sw-2||yy<2||yy>=sh-2)continue;
@@ -326,7 +326,7 @@ function gpu(c,g){
 // and pose code. Cache the ground when the camera is locked.
 function cpu(c){
  const ctx=c.getContext('2d',{alpha:false});
- const tmp=document.createElement('canvas'),cx=tmp.getContext('2d');
+ let tmp,cx;const pools=[];
  const shad=document.createElement('canvas');shad.width=sw;shad.height=sh;
  const sx=shad.getContext('2d'),shadow=sx.createImageData(sw,sh);
  for(let i=0;i<shadow.data.length;i+=4){shadow.data[i]=30;shadow.data[i+1]=17;shadow.data[i+2]=41}
@@ -375,12 +375,18 @@ function cpu(c){
    }
   }
  }
- function reset(w,h){
-  if(w!==oldW||h!==oldH){
-   tmp.width=oldW=w;tmp.height=oldH=h;
-   image=cx.createImageData(w,h);buf=new Uint32Array(image.data.buffer);z=new Float32Array(w*h)
-  }else buf.fill(0);
-  z.fill(-10000)
+ function reset(w,h,slot=0){
+  // Keep independent surfaces for the moving bell and boat. Surface
+  // size grows to a rounded high-water mark, not on every footfall.
+  const round=n=>Math.ceil(n/32)*32;
+  let target=pools[slot];
+  if(!target||w>target.w||h>target.h){
+   const a=document.createElement('canvas');
+   a.width=round(max(w,target?.w||1));a.height=round(max(h,target?.h||1));
+   const x=a.getContext('2d'),im=x.createImageData(a.width,a.height);
+   target=pools[slot]={w:a.width,h:a.height,tmp:a,cx:x,image:im,buf:new Uint32Array(im.data.buffer),z:new Float32Array(a.width*a.height)}
+  }
+  ({tmp,cx,image,buf,z,w:oldW,h:oldH}=target);buf.fill(0);z.fill(-10000)
  }
  return function(mdl,p,b){
   const actor=prepare(mdl,p,b),m=mdl.m,scale=c.width/b.w;
@@ -388,17 +394,10 @@ function cpu(c){
   ctx.setTransform(1,0,0,1,0,0);
   ctx.drawImage(mdl.world.t.img,b.x-b.w/2,b.y-b.h/2,b.w,b.h,0,0,c.width,c.height);
   if(tilted){
-   let w=min(1096,c.width),h=ceil(w*b.h/b.w);
-   reset(w,h);raster(mdl.world,b,w/b.w,true,-w*.5,-h*.5);cx.putImageData(image,0,0);ctx.drawImage(tmp,0,0,c.width,c.height)
+   let w=min(1096,c.width,ceil(1160*b.w/b.h)),h=ceil(w*b.h/b.w);
+   reset(w,h,1);raster(mdl.world,b,w/b.w,true,-w*.5,-h*.5);cx.putImageData(image,0,0);ctx.drawImage(tmp,0,0,w,h,0,0,c.width,c.height)
   }
   ctx.setTransform(scale,0,0,scale,c.width*.5-scale*b.x,c.height*.5-scale*b.y);
-  // Specular crests drift across the water between the hull and the quay.
-  ctx.fillStyle='#ffeac0';let v=mdl.world.v,sea=mdl.world.sea;
-  for(let j=0;j<sea.length;j+=2){
-   const k=sea[j],x=v[k],y=v[k+1],pulse=sin(x*.074+y*.31+p.t*1.34)+cos(x*.101-y*.66-p.t*.9);
-   if(pulse<1.63)continue;
-   const [u,q]=project(x,y,v[k+2],b);ctx.globalAlpha=(pulse-1.63)*.76;ctx.fillRect(u+sin(y+p.t)*3,q,m.ink?6:11,1.25)
-  }ctx.globalAlpha=1;
   function glow(x,y,r,t){
    let l=ctx.createRadialGradient(x,y,.1,x,y,r);l.addColorStop(0,'rgba(255,196,82,'+t+')');l.addColorStop(1,'rgba(255,183,65,0)');ctx.fillStyle=l;ctx.fillRect(x-r,y-r,2*r,2*r)
   }
@@ -409,8 +408,8 @@ function cpu(c){
    for(let [x,y,w,h] of boxes){
     const f=min(1.15,scale);
     if(x<950?abs(p.bell)<.001:p.wave<.001)continue;
-    reset(ceil(w*f),ceil(h*f));raster(mdl.world,b,f,true,(x-b.x)*f,(y-b.y)*f);
-    cx.putImageData(image,0,0);ctx.drawImage(tmp,x,y,w,h)
+    reset(ceil(w*f),ceil(h*f),x<950?2:3);raster(mdl.world,b,f,true,(x-b.x)*f,(y-b.y)*f);
+    cx.putImageData(image,0,0);ctx.drawImage(tmp,0,0,w*f,h*f,x,y,w,h)
    }
   }
   let [x,y]=b.foot,s=sOf(p.y);
@@ -419,9 +418,18 @@ function cpu(c){
   const unit=s/.321;
   ctx.drawImage(shad,x-168.5*unit,y-40.5*unit,sw*unit,sh*unit);
   // Supersample a small moving crop, so boot edges remain crisp on retina screens.
-  const f=clamp(scale*1.35,1,2.24),lo=floor((x-b.x-275*s)*f),hi=floor((y-b.y-434*s)*f);
-  reset(ceil(550*s*f),ceil(510*s*f));
-  raster(actor,b,f,false,lo,hi);cx.putImageData(image,0,0);ctx.drawImage(tmp,b.x+lo/f,b.y+hi/f,tmp.width/f,tmp.height/f)
+  const f=clamp(scale*(p.detail>.05?1.09:1.34),1,2.24);
+  // Find the projected bounds of the actual pose, including the
+  // trailing threads on the scarf, before supersampling the crop.
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  const v0=actor.v;
+  for(let k=0;k<v0.length;k+=6){
+   x0=min(x0,v0[k]);x1=max(x1,v0[k]);y0=min(y0,v0[k+1]);y1=max(y1,v0[k+1])
+  }
+  const extra=tilted?61:4,lo=floor((x0-b.x-extra)*f),hi=floor((y0-b.y-extra)*f);
+  const cw=ceil((x1-x0+2*extra)*f),ch=ceil((y1-y0+2*extra)*f);
+  reset(cw,ch);
+  raster(actor,b,f,false,lo,hi);cx.putImageData(image,0,0);ctx.drawImage(tmp,0,0,cw,ch,b.x+lo/f,b.y+hi/f,cw/f,ch/f)
  }
 }
 return {maps,inside,build,project,ground,sOf,cpu,gpu}
